@@ -1561,7 +1561,7 @@ function createMainThreadEngine() {
 function createPositionEditor(config) {
   'use strict';
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
-  const sharedAnalysis=!document.body.hasAttribute('data-browser-only')&&typeof fetch==='function';
+  const sharedAnalysis=typeof fetch==='function'&&!document.body?.hasAttribute('data-browser-only');
   const COLORS={1:{name:'オレンジ',hex:'#ff8258',rgb:'255,130,88'},2:{name:'シアン',hex:'#64d6df',rgb:'100,214,223'}};
   const WORKSPACES_KEY='gravity-four-analysis-tabs-v2',CACHE_KEY='gravity-four-analysis-cache-v2';
   const MAX_TABS=12,MAX_CACHE=240,TIME_LIMITS=[1,5,15,30,60,120,300,600,1800,3600];
