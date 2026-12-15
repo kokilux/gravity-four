@@ -1,0 +1,28 @@
+{
+  "name": "gravity-four",
+  "version": "1.4.0",
+  "private": true,
+  "description": "6x7 and 9x9 Connect Four with shared analysis and a three-move swap rule",
+  "scripts": {
+    "start": "python3 server.py",
+    "build": "python3 build.py",
+    "build:html": "python3 build.py --html-only",
+    "build:site": "python3 build.py --html-only && node scripts/build-worker.mjs",
+    "test:shared-cache": "node tests/shared_cache_test.mjs",
+    "test:proofs": "node tests/proofs_test.mjs && node tests/proof_soundness_test.mjs",
+    "test:engine": "mkdir -p artifacts && gcc -O3 -std=c11 -D_POSIX_C_SOURCE=200809L tests/engine_test.c -o artifacts/engine_test && ./artifacts/engine_test",
+    "test:wasm": "node tests/wasm_test.mjs",
+    "test:browser": "node tests/browser_test.mjs",
+    "test:preview": "node tests/preview_regression_test.mjs",
+    "test:sizes": "node tests/board_sizes_test.mjs",
+    "test:strong-js": "node tests/strong_js_test.mjs",
+    "test:challenge": "node tests/challenge_browser_test.mjs",
+    "benchmark:strength": "node benchmarks/strength.mjs",
+    "test:editor": "node tests/editor_test.mjs",
+    "test:quick-decisions": "node tests/quick_decision_test.mjs",
+    "demo:quick-decisions": "python3 server.py --page fast-move-demo.html"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}

@@ -1,0 +1,169 @@
+[
+  {
+    "moves": [
+      7,
+      4,
+      9,
+      7,
+      9,
+      1,
+      7,
+      7,
+      9,
+      9,
+      5,
+      7,
+      7,
+      7,
+      4,
+      3,
+      2,
+      2,
+      4,
+      1,
+      5,
+      2
+    ],
+    "old": {
+      "best": 6,
+      "score": 99993,
+      "depth": 5,
+      "proven": true,
+      "nodes": 1064,
+      "elapsed": 33.52367199999999
+    },
+    "new": {
+      "best": 5,
+      "score": 99993,
+      "depth": 7,
+      "proven": true,
+      "nodes": 27,
+      "elapsed": 1.3577630000000056,
+      "certificate": "forcing-threat"
+    }
+  },
+  {
+    "moves": [
+      4,
+      3,
+      3,
+      3,
+      7,
+      8,
+      9,
+      3,
+      7,
+      5,
+      6,
+      3,
+      3,
+      4,
+      9,
+      5,
+      4,
+      9,
+      1,
+      7
+    ],
+    "old": {
+      "best": 6,
+      "score": 99991,
+      "depth": 7,
+      "proven": true,
+      "nodes": 4054,
+      "elapsed": 72.762217
+    },
+    "new": {
+      "best": 6,
+      "score": 99991,
+      "depth": 9,
+      "proven": true,
+      "nodes": 37,
+      "elapsed": 0.9323140000000194,
+      "certificate": "forcing-threat"
+    }
+  },
+  {
+    "moves": [
+      2,
+      3,
+      1,
+      4,
+      3,
+      5,
+      6,
+      9,
+      7,
+      3,
+      7,
+      8,
+      3,
+      8,
+      9,
+      8,
+      8,
+      6,
+      1,
+      3
+    ],
+    "old": {
+      "best": 4,
+      "score": 99991,
+      "depth": 5,
+      "proven": true,
+      "nodes": 1108,
+      "elapsed": 19.085442999999998
+    },
+    "new": {
+      "best": 4,
+      "score": 99991,
+      "depth": 9,
+      "proven": true,
+      "nodes": 77,
+      "elapsed": 1.9206989999999848,
+      "certificate": "forcing-threat"
+    }
+  },
+  {
+    "moves": [
+      5,
+      3,
+      4,
+      5,
+      9,
+      7,
+      9,
+      2,
+      1,
+      8,
+      8,
+      7,
+      2,
+      1,
+      6,
+      9,
+      5,
+      2,
+      1,
+      1,
+      1
+    ],
+    "old": {
+      "best": 4,
+      "score": 99993,
+      "depth": 5,
+      "proven": true,
+      "nodes": 1050,
+      "elapsed": 24.933988
+    },
+    "new": {
+      "best": 4,
+      "score": 99993,
+      "depth": 7,
+      "proven": true,
+      "nodes": 20,
+      "elapsed": 0.30276900000001206,
+      "certificate": "forcing-threat"
+    }
+  }
+]

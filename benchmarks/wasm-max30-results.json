@@ -1,0 +1,11 @@
+{
+  "size": 9,
+  "budget": 30000,
+  "best": 6,
+  "score": -63,
+  "depth": 19,
+  "proven": false,
+  "nodes": 73072665,
+  "proofNodes": 25,
+  "elapsed": 30000.610119999998
+}

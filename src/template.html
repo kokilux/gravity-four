@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0a101a">
+<meta name="gravity-four-version" content="1.4.0">
+<meta name="description" content="6×7・9×9盤、3手スワップルールに対応したコネクト4。WebAssembly探索型AIと、オフラインでも対戦できます。">
+<title>GRAVITY FOUR — 9×9 コネクト4</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .2c0 1.7-2.5 2-2.5 3.8M12 16.5v.1"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 8a6 6 0 0 1 0 8M20 5a10 10 0 0 1 0 14"/></symbol>
+<symbol id="i-muted" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10"/></symbol>
+<symbol id="i-hint" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-.9.6-1.5 1.5-1.5 3.5h-4c0-2-.6-2.9-1.5-3.5z"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><rect x="10" y="10" width="4" height="4" rx="1"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 3h8v5a4 4 0 0 1-8 0zM8 5H4v3a4 4 0 0 0 4 4M16 5h4v3a4 4 0 0 1-4 4M12 12v6M8 21v-3h8v3"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+</defs></svg>
+<div class="page-wrap">
+<header class="site-header">
+  <a class="brand" href="#" aria-label="GRAVITY FOUR ホーム"><span class="brand-mark"><i></i><i></i><i></i><i></i></span><span class="brand-type">GRAVITY<span>FOUR<span class="brand-dot">.</span></span></span></a>
+  <div class="header-right"><span class="engine-badge"><span class="live-dot"></span><span id="engine-badge-text">LOCAL ENGINE</span></span><span class="header-divider"></span><button class="text-button" id="rules-button"><svg><use href="#i-help"/></svg><span>遊び方</span></button><button class="icon-button" id="sound-button" aria-label="効果音をオンにする" aria-pressed="false" title="効果音"><svg><use id="sound-icon" href="#i-muted"/></svg></button></div>
+</header>
+<main>
+  <section class="hero">
+    <div><div class="eyebrow"><span class="small-dash"></span> THE NEXT MOVE IS YOURS</div><h1 id="hero-headline">一手の先に、<span>勝ち筋を。</span></h1><p id="hero-description">重力がつくる、9×9の読み合い。探索型AIとの真剣勝負。</p></div>
+    <div class="hero-spec"><span><b id="hero-board-size">10<small>×</small>10</b>BOARD</span><i></i><span><b>04</b>TO CONNECT</span></div>
+  </section>
+  <div class="match-picker" role="group" aria-label="対戦相手"><button data-match-type="ai" class="selected" aria-pressed="true">AIと対戦</button><button data-match-type="local" aria-pressed="false">2人で対戦</button></div><div class="mode-bar"><div class="mode-switch" role="group" aria-label="対局と局面分析を切り替え"><button id="mode-match" class="selected" aria-pressed="true">対局</button><button id="mode-editor" aria-pressed="false"><svg><use href="#i-cpu"/></svg>局面分析</button></div><span class="mode-caption">作った盤面から、次の1手を読む。</span></div>
+  <div class="game-layout" id="match-view">
+    <section class="arena" aria-label="対戦エリア">
+      <div class="players">
+        <div class="player-card" id="human-card"><span class="player-avatar human-avatar"><span class="avatar-head"></span><span class="avatar-body"></span></span><div class="player-text"><span class="player-overline">PLAYER 01</span><h2><span id="player-one-name">あなた</span> <span class="role-chip" id="human-role">先手</span></h2></div><span class="player-disc p1" id="human-disc"></span><span class="player-turn" id="human-turn">OPENING</span></div>
+        <span class="versus">VS</span>
+        <div class="player-card" id="ai-card"><span class="player-avatar ai-avatar"><svg><use href="#i-cpu"/></svg></span><div class="player-text"><span class="player-overline">GRAVITY ENGINE</span><h2><span id="player-two-name">AI</span> <span class="role-chip" id="ai-role">後手</span></h2></div><span class="player-disc p2" id="ai-disc"></span><span class="player-turn" id="ai-turn">MAX</span></div>
+      </div>
+      <div class="board-panel">
+        <div class="board-heading"><div class="turn-message"><span class="turn-orb p1" id="turn-orb"></span><div><h2 id="turn-title" aria-live="polite">あなたが3手を配置</h2><p id="turn-detail">1手目：オレンジのコマを置く列を選んでください</p></div></div><div class="move-count"><span>MOVE</span><b id="move-count">00</b><small id="move-capacity">/ 100</small></div></div>
+        <div class="board-area" id="board-area" role="group" aria-label="10列10行のコネクト4盤。列を選んでコマを落とします。">
+          <div class="board-matrix" id="board-matrix" aria-hidden="true"></div>
+          <div class="column-controls" id="column-controls"></div>
+          <div class="board-engraving" aria-hidden="true"><span>GRAVITY SYSTEM / 04</span><span id="board-engraving-size">9 × 9</span></div>
+        </div>
+        <div class="board-bottom"><span class="board-prompt" id="board-prompt"><span class="tiny-dot"></span> 列を選んで、コマを落とす</span><span class="keyboard-guide"><kbd>←</kbd><kbd>→</kbd> <span>選択</span><kbd>Enter</kbd> <span>配置</span></span></div>
+      </div>
+      <div class="game-actions"><div><button class="action-button" id="undo-button" disabled><svg><use href="#i-undo"/></svg>待った</button><button class="action-button" id="hint-button"><svg><use href="#i-hint"/></svg>ヒント</button><button class="action-button record-button" id="record-button" title="棋譜を表示・共有"><svg><use href="#i-download"/></svg>棋譜</button></div><button class="action-button new-game-button" id="new-game-button"><svg><use href="#i-refresh"/></svg>新しい対局</button></div>
+      <div class="result-banner" id="result-banner" hidden><span class="result-icon"><svg><use href="#i-trophy"/></svg></span><div><span class="eyebrow" id="result-eyebrow">GAME OVER</span><h2 id="result-title"></h2><p id="result-description"></p></div><button class="small-button" id="rematch-button">もう一局 <svg><use href="#i-arrow"/></svg></button></div>
+    </section>
+    <aside class="sidebar" aria-label="AIの探索と開局ルール">
+      <section class="engine-panel panel">
+        <div class="panel-heading"><span class="panel-title"><svg><use href="#i-cpu"/></svg>AI ENGINE</span><span class="max-badge" id="strength-badge">MAX</span></div>
+        <h2 class="engine-title">深く読む。強く指す。</h2><p class="panel-description">1手ごとの思考時間を選択</p>
+        <div class="difficulty-switch" role="group" aria-label="AIの強さ"><button data-difficulty="quick" aria-pressed="false"><b>軽量</b><span>0.4 SEC</span></button><button data-difficulty="deep" aria-pressed="false"><b>強い</b><span>6 SEC</span></button><button class="selected" data-difficulty="max" aria-pressed="true"><b>最強</b><span>30 SEC</span></button></div>
+        <div class="thinking-box" id="thinking-box"><span class="thinking-icon"><svg><use href="#i-cpu"/></svg></span><div><h3 id="engine-status">あなたの一手を待っています</h3><p id="engine-detail">まずは3手のオープニングを。</p></div><span class="thinking-dot"></span></div>
+        <div class="thinking-progress" id="thinking-progress" hidden><span id="progress-fill"></span></div>
+        <div class="search-metrics"><div><span>探索深度</span><b id="metric-depth">—<small>手</small></b></div><div><span>検討局面</span><b id="metric-nodes">—</b></div><div><span>思考時間</span><b id="metric-time">—<small>秒</small></b></div></div>
+        <div class="eval-section"><div class="eval-heading"><span>推定形勢</span><b id="eval-label">まだ互角</b></div><div class="eval-meter"><span class="eval-orange" id="eval-orange"></span><span class="eval-cyan"></span><i class="eval-pointer" id="eval-pointer"></i><span class="eval-mid"></span></div><div class="eval-legend"><span><i class="legend-disc p1"></i><span id="eval-left">あなた</span></span><span><span id="eval-right">AI</span><i class="legend-disc p2"></i></span></div></div>
+        <div class="pv-section"><div class="pv-heading"><span>読み筋 <small>参考</small></span><span id="best-move-label">—</span></div><div class="pv-line" id="pv-line"><span class="pv-empty">AIの探索後に表示されます</span></div></div>
+        <p class="engine-caveat">脅威探索の深度は検証した手順の長さ。強制的な応手は延長します。形勢は勝率ではありません。</p>
+        <button class="engine-about" id="engine-about-button"><span><span class="live-dot"></span> WebAssembly · ブラウザ内で探索</span><svg><use href="#i-chevron"/></svg></button>
+      </section>
+      <section class="opening-panel panel" id="opening-panel">
+        <div class="panel-heading"><span class="panel-title"><svg><use href="#i-swap"/></svg>3-MOVE SWAP</span><span class="phase-badge" id="phase-badge">開局</span></div>
+        <h2 id="opening-title">最初の3手が、勝負のはじまり。</h2><p id="opening-description">あなたが両方の色を配置。そのあとAIが先手・後手を選びます。</p>
+        <div class="opening-steps" id="opening-steps"><div data-step="0" class="step active"><span class="mini-disc p1">1</span><b>先手</b><small>あなたが置く</small></div><span class="step-arrow">→</span><div data-step="1" class="step"><span class="mini-disc p2">2</span><b>後手</b><small>あなたが置く</small></div><span class="step-arrow">→</span><div data-step="2" class="step"><span class="mini-disc p1">3</span><b>先手</b><small>あなたが置く</small></div></div>
+        <div class="swap-inline" id="swap-inline" hidden><button class="swap-inline-button" data-swap="keep"><span class="legend-disc p2"></span>交換しない <small>あなた：後手</small></button><button class="swap-inline-button" data-swap="take"><span class="legend-disc p1"></span>交換する <small>あなた：先手</small></button></div>
+        <div class="opening-note" id="opening-note"><svg><use href="#i-help"/></svg><span>交換後も、置いたコマはそのまま。</span></div>
+      </section>
+      <div class="sidebar-note"><span class="note-line"></span><span>4つ並べれば、あなたの勝ち。<br>AIの読みを、超えていこう。</span></div>
+    </aside>
+  </div>
+
+  <div class="editor-workspaces" id="editor-workspaces" hidden>
+    <div class="editor-tabs" id="editor-tabs" role="tablist" aria-label="分析する局面"></div>
+    <button class="editor-add-tab editor-copy-tab" id="editor-copy-tab" aria-label="現在の局面を複製">複製</button>
+    <button class="editor-add-tab" id="editor-add-tab" aria-label="新しい局面を追加">＋ <span>局面を追加</span></button>
+    <button class="editor-add-tab editor-legacy-export" id="editor-legacy-export" title="新しい2種類に収まらない旧盤面をJSONで保存" hidden>旧盤面を保存</button>
+  </div>
+  <div class="game-layout editor-layout" id="editor-view" hidden>
+    <section class="arena" aria-label="局面を作成するエリア">
+      <label class="editor-name-label" for="editor-tab-name">局面名 <input id="editor-tab-name" maxlength="30" autocomplete="off" aria-label="この局面の名前"></label>
+      <div class="editor-toolbar">
+        <div class="editor-brushes" role="group" aria-label="配置する石の色"><button data-editor-brush="1" class="selected p1" aria-pressed="true"><i class="legend-disc p1"></i>オレンジ</button><button data-editor-brush="2" class="p2" aria-pressed="false"><i class="legend-disc p2"></i>シアン</button><button data-editor-brush="0" aria-pressed="false">消す</button></div>
+        <div class="editor-tools"><button id="editor-copy-match">対局からコピー</button><button id="editor-compact">下に詰める</button><button id="editor-clear">クリア</button></div>
+      </div>
+      <div class="editor-play"><span>手番のコマを落とす</span><div id="editor-play-columns" class="editor-play-columns" role="group" aria-label="コマを落とす列"></div></div>
+      <div class="board-panel">
+        <div class="board-heading"><div class="turn-message"><span class="turn-orb p1"></span><div><h2 id="editor-turn-title">マスを押して、局面を作成</h2><p id="editor-turn-detail">色を選んで、好きなマスを押してください</p></div></div><div class="move-count"><span>STONES</span><b id="editor-piece-count">00</b><small id="editor-capacity">/ 81</small></div></div>
+        <div class="board-area editor-board-area" id="editor-board-area" role="group" aria-label="編集用の盤面">
+          <div class="editor-column-labels" id="editor-column-labels" aria-hidden="true"></div>
+          <div class="board-matrix editor-matrix" id="editor-matrix"></div>
+          <div class="board-engraving" aria-hidden="true"><span>POSITION LAB / 04</span><span id="editor-size-label">9 × 9</span></div>
+        </div>
+        <div class="board-bottom"><span class="board-prompt" id="editor-prompt">次の手番を指定してください</span></div>
+      </div>
+      <div class="editor-actions"><button class="action-button" id="editor-undo" disabled><svg><use href="#i-undo"/></svg>戻す</button><button class="action-button" id="editor-redo" disabled>やり直す</button><span><i class="legend-disc p1"></i><b id="editor-count-orange">0</b><i class="legend-disc p2"></i><b id="editor-count-cyan">0</b></span></div>
+      <div class="editor-validation" id="editor-validation" role="status" aria-live="polite">盤面を作成してください。</div>
+      <p class="editor-board-note">マスを押して配置。同じ色のマスをもう一度押すと削除。右クリック／Shift＋クリックでも消せます。下が空いている石は「下に詰める」で整列できます。</p>
+    </section>
+    <aside class="sidebar editor-sidebar" aria-label="探索設定と結果">
+      <section class="panel editor-settings-panel">
+        <div class="panel-heading"><span class="panel-title"><svg><use href="#i-cpu"/></svg>POSITION LAB</span><span class="max-badge">DEPTH</span></div>
+        <h2 class="engine-title">局面を作る。先を読む。</h2>
+        <label class="editor-field-label">盤面サイズ</label><div class="difficulty-switch board-size-switch" role="group" aria-label="編集盤のサイズ"><button data-editor-size="7"><b>6 × 7</b><span>42マス</span></button><button data-editor-size="9" class="selected"><b>9 × 9</b><span>81マス</span></button></div>
+        <label class="editor-field-label">次の手番</label><div class="editor-turn-switch" role="group" aria-label="探索する側の色"><button data-editor-turn="1" class="selected"><i class="legend-disc p1"></i>オレンジ</button><button data-editor-turn="2"><i class="legend-disc p2"></i>シアン</button></div>
+        <div class="editor-depth-heading"><label class="editor-field-label" for="editor-depth-number">目標深度 <small>通常探索</small></label><span><b id="editor-depth-label">14</b> 手先</span></div>
+        <div class="editor-depth-controls"><input type="range" id="editor-depth-range" min="1" max="81" value="14" step="1" aria-label="目標探索深度"><input type="number" id="editor-depth-number" min="1" max="81" value="14" step="1" inputmode="numeric" aria-label="目標深度を数値で指定"></div>
+        <p class="editor-effective-depth" id="editor-effective-depth">実際の目標 14 手</p>
+        <label class="editor-field-label" for="editor-time-limit">時間上限</label><select id="editor-time-limit" class="editor-time-select"><option value="1">1秒</option><option value="5">5秒</option><option value="15">15秒</option><option value="30" selected>30秒</option><option value="60">60秒</option><option value="120">2分</option><option value="300">5分</option><option value="600">10分</option><option value="1800">30分</option><option value="3600">60分</option></select>
+        <p class="editor-search-note">保存済みの局面は、到達深度の続きから探索できます。</p>
+        <label class="editor-auto-option"><input type="checkbox" id="editor-auto-play"><span>確定手を自動配置 <small>唯一の受け・勝ち証明があるときだけ1手置く</small></span></label>
+        <button class="primary-button full-width" id="editor-search">次の1手を探索 <svg><use href="#i-arrow"/></svg></button>
+        <button class="action-button full-width editor-deepen" id="editor-deepen" hidden>続きから深く探索</button>
+        <button class="action-button full-width editor-deepen" id="editor-fresh" hidden>結果を破棄して再検索</button>
+        <div class="editor-cache-note" id="editor-cache-note" role="status" aria-live="polite"></div>
+        <button class="action-button full-width editor-stop" id="editor-stop" hidden>探索を停止</button>
+        <div class="thinking-progress editor-progress" id="editor-thinking-progress" hidden><span id="editor-progress-fill"></span></div>
+      </section>
+      <section class="panel editor-result-panel" id="editor-result" hidden>
+        <div class="panel-heading"><span class="panel-title">SEARCH RESULT</span><span class="phase-badge" id="editor-result-status">探索結果</span></div>
+        <p class="panel-description editor-result-color" id="editor-result-color">次の候補</p><h2 class="editor-best" id="editor-best-col">—</h2>
+        <div class="editor-result-metrics"><div><span id="editor-reached-label">完了深度</span><b id="editor-reached-depth">—</b></div><div><span>思考時間</span><b id="editor-elapsed">—</b></div><div><span>検討局面</span><b id="editor-nodes">—</b></div><div><span>手番側の評価</span><b id="editor-score">—</b></div></div>
+        <div class="editor-moves-section" id="editor-candidates-section" hidden><h3>候補手 <small>手番側の評価 · 列ごとの到達深度</small></h3><div id="editor-candidates" class="editor-moves-list"></div></div>
+        <div class="editor-moves-section editor-losses" id="editor-losing-section" hidden><h3>負け確の手</h3><div id="editor-losing-moves" class="editor-moves-list"></div></div>
+        <div class="pv-section"><div class="pv-heading"><span>読み筋 <small>参考</small></span></div><div class="pv-line" id="editor-pv"></div></div>
+        <p class="engine-caveat">通常の評価候補は自動配置しません。「確定手を自動配置」がONの場合だけ、確定した1手を置きます。評価は勝率ではなく、時間制限内の探索結果です。</p>
+        <button class="action-button full-width" id="editor-apply-best" disabled>候補手を1つ置く</button>
+      </section>
+      <section class="panel editor-manual-panel" id="editor-manual-panel">
+        <div class="panel-heading"><span class="panel-title">手動記録</span><span class="phase-badge">盤面ごと</span></div>
+        <div class="editor-manual-list" id="editor-manual-list"></div>
+        <p class="editor-manual-note" id="editor-manual-note">手動記録は全ブラウザで共有。探索の証明には使いません。</p>
+      </section>
+      <p class="editor-analysis-note">編集盤は対局と別に保持します。石の個数と手番は自由に指定でき、実対局に到達可能かは検証しません。浮いた石・終局済みの盤面は探索しません。</p>
+    </aside>
+  </div>
+
+</main>
+<footer class="site-footer"><span>GRAVITY FOUR <i>/</i> HUMAN × INTELLIGENCE</span><span>6×7 / 9×9・交換ルール対応 <i>·</i> 必勝を保証するAIではありません</span></footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="rules-dialog" class="modal rules-modal">
+  <button class="modal-close icon-button" data-close="rules-dialog" aria-label="遊び方を閉じる"><svg><use href="#i-close"/></svg></button>
+  <div class="eyebrow">HOW TO PLAY</div><h2>4つ並べる。<br><span class="muted">ルールはシンプル。</span></h2>
+  <div class="rule-grid"><div><span class="rule-number">01</span><h3>列を選んで、落とす</h3><p>盤は<span id="rules-board-size">9×9</span>。コマは選んだ列のいちばん下の空きマスに落ちます。満杯の列には置けません。</p></div><div><span class="rule-number">02</span><h3>縦・横・斜めに4つ</h3><p>交互にコマを置き、同じ色を一直線に4個以上並べた側が勝ち。盤が埋まると引き分けです。</p></div></div>
+  <div class="four-demo" aria-hidden="true"><span class="demo-token"></span><span class="demo-token"></span><span class="demo-token"></span><span class="demo-token"></span><i>CONNECT FOUR</i></div>
+  <div class="swap-rule"><span class="rule-number">03 / SPECIAL RULE</span><h3>3手を置いたら、先後を選ぶ。</h3><p>先手のプレイヤーが、<strong>先手のコマ → 後手のコマ → 先手のコマ</strong>の3手をすべて配置します。続いて、後手のプレイヤーが先手・後手を交換するか選びます。</p><div class="rule-colors"><span><i class="legend-disc p1"></i>先手 = オレンジ</span><span><i class="legend-disc p2"></i>後手 = シアン</span></div><p class="rule-important">交換しても盤面は変わりません。どちらがどの色を持つかだけが変わり、次は必ず後手（シアン）の番です。</p></div>
+  <button class="primary-button full-width" data-close="rules-dialog">わかった、対戦しよう <svg><use href="#i-arrow"/></svg></button>
+</dialog>
+<dialog id="settings-dialog" class="modal settings-modal">
+  <button class="modal-close icon-button" data-close="settings-dialog" aria-label="対局設定を閉じる"><svg><use href="#i-close"/></svg></button>
+  <div class="eyebrow">NEW MATCH</div><h2>対局をはじめる</h2><p class="modal-description">2人対戦は、同じ端末で交互にプレイ。</p>
+  <div class="match-picker" role="group" aria-label="対戦モード"><button data-setting-type="ai">AIと対戦</button><button data-setting-type="local">2人で対戦</button></div><div class="settings-size"><span>盤面サイズ</span><div class="difficulty-switch board-size-switch" role="group" aria-label="盤面サイズを選択"><button data-board-size="9" class="selected" aria-pressed="true"><b>9 × 9</b><span>81マス</span></button><button data-board-size="7" aria-pressed="false"><b>6 × 7</b><span>42マス</span></button></div></div>
+  <div class="starter-options" role="group" aria-label="開局するプレイヤー"><button data-starter="human" class="selected" aria-pressed="true"><span class="starter-symbol">YOU</span><b>あなたが開局</b><span>あなたが3手を配置<br>AIが交換するか選ぶ</span><i class="selection-check"><svg><use href="#i-check"/></svg></i></button><button data-starter="ai" aria-pressed="false"><span class="starter-symbol">AI</span><b>AIが開局</b><span>AIが3手を配置<br>あなたが交換するか選ぶ</span><i class="selection-check"><svg><use href="#i-check"/></svg></i></button></div>
+  <div class="settings-strength"><span>AIの強さ</span><div class="difficulty-switch settings-difficulty" role="group" aria-label="新しい対局のAIの強さ"><button data-setting-difficulty="quick"><b>軽量</b><span>0.4 SEC</span></button><button data-setting-difficulty="deep"><b>強い</b><span>6 SEC</span></button><button data-setting-difficulty="max" class="selected"><b>最強</b><span>30 SEC</span></button></div></div>
+  <p class="settings-note">進行中の対局はリセットされます。最強モードは1手につき最大約30秒考えます。</p><button class="primary-button full-width" id="start-game-button">スタート <svg><use href="#i-arrow"/></svg></button>
+</dialog>
+<dialog id="swap-dialog" class="modal swap-modal">
+  <div class="eyebrow">YOUR CHOICE / 3-MOVE SWAP</div><h2>この盤面、<br>どちらの色で戦う？</h2><p class="modal-description">AIが最初の3手を配置しました。先後を交換するか、あなたが選べます。</p>
+  <button class="color-choice" data-swap="keep"><span class="choice-disc p2"></span><div><b>交換しない</b><span>あなたは後手（シアン）。次はあなたの番。</span></div><svg><use href="#i-arrow"/></svg></button>
+  <button class="color-choice" data-swap="take"><span class="choice-disc p1"></span><div><b>先後を交換する</b><span>あなたは先手（オレンジ）。次はAIの番。</span></div><svg><use href="#i-arrow"/></svg></button>
+  <button class="text-button inspect-board" data-close="swap-dialog">盤面を見てから選ぶ <svg><use href="#i-chevron"/></svg></button>
+  <p class="settings-note">盤面はそのまま。4手目は必ず後手（シアン）が置きます。</p>
+</dialog>
+<dialog id="engine-dialog" class="modal engine-modal">
+  <button class="modal-close icon-button" data-close="engine-dialog" aria-label="探索の説明を閉じる"><svg><use href="#i-close"/></svg></button>
+  <div class="eyebrow">UNDER THE HOOD</div><h2>運ではなく、探索で。</h2><p class="modal-description">6×7・9×9盤に対応した、C / WebAssemblyエンジン。対局・思考ともにブラウザ内で完結します。</p>
+  <div class="tech-list"><div><span>01</span><section><h3>反復深化 + αβ / PVS探索</h3><p>時間がある限り先を読み、完了した最も深い探索から手を選びます。</p></section></div><div><span>02</span><section><h3>勝ち・防御・二重の脅威を読む</h3><p>即勝ち、必須の防御、相手を次に勝たせる手を判定。連続脅威の強制勝ち筋も別の探索で検証。強制的な防御の連続は探索を延長します。</p></section></div><div><span>03</span><section><h3>128bit盤面 + 対称局面キャッシュ</h3><p>対局中も読みを再利用。WASM不可でも、増分評価と262,144局面のキャッシュを持つ強化JS版で探索します。</p></section></div><div><span>04</span><section><h3>3手スワップにも対応</h3><p>AIが後手なら盤面を評価して色を選び、AIが開局する場合は交換されても戦える配置を探します。</p></section></div></div>
+  <div class="honest-note"><b>「必勝」と「強い」は、同じではありません。</b><p>各盤面の3手スワップルールは全局面解析していません。時間制限のある探索型AIであり、完全最適・必勝は保証しません。形勢表示も勝率ではなく、現在の探索に基づく推定です。</p></div>
+  <button class="primary-button full-width" data-close="engine-dialog">対局に戻る <svg><use href="#i-arrow"/></svg></button>
+</dialog>
+<dialog id="record-dialog" class="modal record-modal">
+  <button class="modal-close icon-button" data-close="record-dialog" aria-label="棋譜を閉じる"><svg><use href="#i-close"/></svg></button>
+  <div class="eyebrow">MATCH RECORD</div><h2>その一局を、残そう。</h2>
+  <p class="modal-description">列番号は左から1始まり。最初の3手と先後交換も記録します。AIの弱点を調べるときは、この棋譜を共有できます。</p>
+  <textarea id="record-text" class="record-text" readonly aria-label="コピーできる対局の棋譜" spellcheck="false"></textarea>
+  <button class="primary-button full-width" id="record-copy-button">棋譜をコピーする</button>
+</dialog>
+<noscript><div class="noscript-note">対戦するにはJavaScriptを有効にしてください。</div></noscript>
+<script id="worker-source" type="application/x-gravity-worker">__WORKER__</script>
+<script>__CLIENT__</script>
+</body>
+</html>
