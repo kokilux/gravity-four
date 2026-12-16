@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the WASM engine and a fully offline, single-file HTML application."""
 from pathlib import Path
+from html import escape
+from urllib.parse import urlsplit
 import argparse, base64, shutil, subprocess
 ROOT = Path(__file__).resolve().parent
 
@@ -19,7 +21,7 @@ def build_engine():
     cmd += ['-o', str(ROOT/'src/engine.wasm')]
     subprocess.run(cmd, check=True)
 
-def build_html(pages=False):
+def build_html(pages=False, analysis_api=None):
     wasm = base64.b64encode((ROOT/'src/engine.wasm').read_bytes()).decode()
     geometry = (ROOT/'src/geometry.js').read_text()
     strong_js = (ROOT/'src/strong-js.js').read_text()
@@ -47,7 +49,10 @@ def build_html(pages=False):
         (output/'.nojekyll').touch()
     for name, document in entries.items():
         if pages:
-            document = document.replace('<body', '<body data-browser-only', 1)
+            attributes = ' data-browser-only'
+            if analysis_api:
+                attributes += f' data-analysis-api="{escape(analysis_api, quote=True)}"'
+            document = document.replace('<body', '<body' + attributes, 1)
         (output/name).write_text(document)
     print('Position lab:', output/'analysis.html')
     print('Offline application:', output/'index.html', f'({len(html.encode()):,} bytes)')
@@ -56,6 +61,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--html-only', action='store_true')
     parser.add_argument('--pages', action='store_true', help='Write the static GitHub Pages build to docs/')
+    parser.add_argument('--analysis-api', help='HTTPS origin of the authenticated shared analysis API')
     args = parser.parse_args()
+    if args.analysis_api:
+        api = urlsplit(args.analysis_api)
+        if not args.pages or api.scheme != 'https' or not api.hostname or api.username or api.password or api.path not in ('', '/') or api.query or api.fragment:
+            parser.error('--analysis-api requires --pages and an HTTPS origin')
     if not args.html_only: build_engine()
-    build_html(pages=args.pages)
+    build_html(pages=args.pages, analysis_api=args.analysis_api.rstrip('/') if args.analysis_api else None)

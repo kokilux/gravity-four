@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import worker from '../dist/server/index.js';
+const pagesOrigin='https://kokilux.github.io',apiOrigin='https://gravity-four.example.test',syncKey='fixture-only-test-key';
 const rows=new Map(),checkpoints=new Map(),verified=new Map(),moveRows=new Map(),manualRows=new Map();
 const db={prepare(sql){return {bind(...args){return {
   async first(){if(sql.includes('proven_positions'))return args.map(key=>verified.get(key)).find(Boolean)||null;
@@ -145,3 +146,30 @@ assert.equal(tacticalRead.moveScores.find(move=>move.column===1).proven,false,'i
 const forcedChildren=await (await worker.fetch(new Request('https://example.test/api/analysis/children?'+new URLSearchParams({size:9,turn:2,board:tacticalBoard})),{DB:db})).json();
 assert.ok(forcedChildren.proofs.some(proof=>proof.board[5*9]==='2'&&proof.outcome===1),'a forcing loss becomes a reusable descendant proof');
 console.log('PASS: shared D1 search cache, strongest result, validation, Worker pages');
+
+const syncEnv={DB:db,PAGES_ORIGIN:pagesOrigin,SYNC_KEY:syncKey};
+const sync=(path,method='GET',body,origin=pagesOrigin,key=syncKey)=>worker.fetch(
+  new Request(apiOrigin+path,{method,headers:{Origin:origin,...(key&&{Authorization:'Bearer '+key}),
+    ...(body&&{'Content-Type':'application/json'})},body:body&&JSON.stringify(body)}),syncEnv
+);
+const preflight=await sync('/api/sync','OPTIONS',undefined,pagesOrigin,'');
+assert.equal(preflight.status,204);
+assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),pagesOrigin);
+assert.match(preflight.headers.get('Access-Control-Allow-Headers'),/Authorization/);
+assert.equal((await sync('/api/sync','GET',undefined,'https://other.example')).status,403);
+assert.equal((await sync('/api/analysis?'+query,'GET',undefined,pagesOrigin,'')).status,401);
+assert.equal((await sync('/api/sync','GET',undefined,pagesOrigin,'incorrect')).status,401);
+assert.equal((await sync('/api/sync')).status,200);
+
+const sharedQuery=new URLSearchParams({size:7,turn:2,board});
+const sharedCheckpoint={...checkpoint,turn:2};
+assert.equal((await sync('/api/analysis','PUT',{size:7,turn:2,board,requestedDepth:8,budget:1000,
+  result:{best:3,score:9,depth:5,checkpoint:sharedCheckpoint}})).status,200);
+const fromSecondDevice=await (await sync('/api/analysis?'+sharedQuery)).json();
+assert.equal(fromSecondDevice.result.best,3);
+assert.deepEqual(fromSecondDevice.resume.checkpoint,sharedCheckpoint);
+assert.equal((await sync('/api/manual-moves','PUT',{size:7,turn:2,board,column:2,mark:'win'})).status,200);
+assert.deepEqual((await (await sync('/api/manual-moves?'+sharedQuery)).json()).marks,[
+  {column:2,mark:'win'},{column:4,mark:'win'}
+]);
+console.log('PASS: authenticated GitHub Pages clients share results, checkpoints and manual marks');

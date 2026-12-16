@@ -4,7 +4,9 @@
 
 [GitHub Pages で遊ぶ](https://kokilux.github.io/gravity-four/) · [局面分析を開く](https://kokilux.github.io/gravity-four/analysis.html)
 
-GitHub Pages 版では、対局と局面分析がブラウザ内で動作します。分析タブと探索キャッシュは各ブラウザに保存されます。D1 を使う共有分析と共有手動記録は Sites 版の機能です。Pages の公開ファイルは `python3 build.py --html-only --pages` で `docs/` に生成します。
+GitHub Pages 版では、対局と局面分析がブラウザ内で動作します。分析タブと探索キャッシュは各ブラウザに保存されます。共有分析 API を設定した版では、局面分析の「端末間の同期」で同じキーを入力すると、分析結果・探索の途中経過・手動記録を別の端末でも利用できます。
+
+Pages の公開ファイルは `python3 build.py --html-only --pages` で `docs/` に生成します。共有を有効にする場合は、`node scripts/build-worker.mjs --api-only /path/to/worker.mjs` で生成した Worker に、`drizzle/` のマイグレーションを適用した D1 を `DB` として接続します。Worker の `PAGES_ORIGIN` に `https://kokilux.github.io` を設定し、`SYNC_KEY` は Worker のシークレットに登録します。Pages ビルドには `--analysis-api https://<worker-host>` を指定します。
 
 公開Siteの局面分析はD1に探索結果を保存し、別ブラウザでも同じ局面・手番の結果を利用します。端末内のタブとキャッシュも残します。オフラインHTMLでは端末内のみです。
 

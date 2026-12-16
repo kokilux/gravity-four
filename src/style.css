@@ -55,6 +55,12 @@ body[data-stage=swap] #match-view .opening-panel{display:block;width:100%}body[d
 .editor-tab-close:hover{color:#fff;background:#3e5265}
 .editor-add-tab{background:#233e52;border:1px solid #476c7b;border-radius:12px;white-space:nowrap;padding:10px 14px;min-height:44px;color:#e7f4f8;font-weight:700}
 .editor-add-tab:disabled{opacity:.45}
+.editor-sync { margin: 12px 0; font-size: 14px; color: #d8eefa; }
+.editor-sync summary { cursor: pointer; }
+.editor-sync form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.editor-sync input { min-width: 0; flex: 1; min-height: 36px; color: #e7f4f8; background: #122234; border: 1px solid #476c7b; border-radius: 6px; padding: 6px 8px; }
+.editor-sync button { min-height: 36px; padding: 6px 10px; color: #e7f4f8; background: #233e52; border: 1px solid #476c7b; border-radius: 6px; }
+.editor-sync p { margin: 8px 0 0; }
 .editor-copy-tab{background:#172c40;border-color:#385971}
 .editor-name-label{display:flex;align-items:center;gap:12px;margin-bottom:12px;color:#9eb6c9;font-size:12px}
 .editor-name-label input{background:#102035;border:1px solid #38546e;border-radius:9px;color:#e6f3ff;font:700 14px var(--sans);padding:9px 12px;min-height:44px;min-width:0;flex:1}

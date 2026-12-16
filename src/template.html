@@ -123,6 +123,16 @@
         <button class="action-button full-width editor-deepen" id="editor-deepen" hidden>続きから深く探索</button>
         <button class="action-button full-width editor-deepen" id="editor-fresh" hidden>結果を破棄して再検索</button>
         <div class="editor-cache-note" id="editor-cache-note" role="status" aria-live="polite"></div>
+        <details class="editor-sync" id="editor-sync" hidden>
+          <summary>端末間の同期</summary>
+          <form id="editor-sync-form">
+            <label for="editor-sync-key">同期キー</label>
+            <input id="editor-sync-key" type="password" autocomplete="off" required>
+            <button type="submit">接続</button>
+            <button id="editor-sync-forget" type="button" hidden>接続を解除</button>
+          </form>
+          <p id="editor-sync-status" role="status">各端末で同じキーを入力してください。</p>
+        </details>
         <button class="action-button full-width editor-stop" id="editor-stop" hidden>探索を停止</button>
         <div class="thinking-progress editor-progress" id="editor-thinking-progress" hidden><span id="editor-progress-fill"></span></div>
       </section>

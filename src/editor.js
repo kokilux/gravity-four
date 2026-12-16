@@ -5,7 +5,24 @@
 function createPositionEditor(config) {
   'use strict';
   const $=id=>document.getElementById(id),clone=value=>JSON.parse(JSON.stringify(value));
-  const sharedAnalysis=typeof fetch==='function'&&!document.body?.hasAttribute('data-browser-only');
+  const syncOrigin=document.body?.dataset.analysisApi;
+  const sameOriginAnalysis=typeof fetch==='function'&&!document.body?.hasAttribute('data-browser-only');
+  const SYNC_KEY='gravity-four-analysis-sync-key-v1';
+  let syncKey='';
+  if(syncOrigin)try{syncKey=localStorage.getItem(SYNC_KEY)||'';}catch{/* This session can still connect. */}
+  const sharedAnalysis=()=>sameOriginAnalysis||Boolean(syncOrigin&&syncKey);
+  const syncStatus=message=>{$('editor-sync-status').textContent=message;};
+  async function analysisRequest(path,options={},key=syncKey){
+    if(!syncOrigin)return fetch(path,options);
+    const headers=new Headers(options.headers);
+    headers.set('Authorization','Bearer '+key);
+    const response=await fetch(syncOrigin+path,{...options,headers,redirect:'error',credentials:'omit'});
+    if(response.status===401&&key===syncKey)syncStatus('同期キーを確認して、接続し直してください。');
+    return response;
+  }
+  function reportSyncFailure(){
+    if(syncOrigin)syncStatus('共有データに保存できませんでした。');
+  }
   const COLORS={1:{name:'オレンジ',hex:'#ff8258',rgb:'255,130,88'},2:{name:'シアン',hex:'#64d6df',rgb:'100,214,223'}};
   const WORKSPACES_KEY='gravity-four-analysis-tabs-v2',CACHE_KEY='gravity-four-analysis-cache-v2';
   const MAX_TABS=12,MAX_CACHE=240,TIME_LIMITS=[1,5,15,30,60,120,300,600,1800,3600];
@@ -152,30 +169,31 @@ function createPositionEditor(config) {
     storedResult.moveScores=mergeScores(key,size,storedResult.moveScores,...previousScores);
     cache.push({key,requestedDepth,budget,result:clone({...storedResult,applied:false,appliedCell:undefined,fromCache:false})});
     if(cache.length>MAX_CACHE)cache.splice(0,cache.length-MAX_CACHE);persist();
-    if(sharedAnalysis)fetch('/api/analysis',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({size,turn,board:positionKey(board,size,turn).split(':')[2],requestedDepth,budget,result:storedResult})}).catch(()=>{});
+    if(sharedAnalysis())analysisRequest('/api/analysis',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({size,turn,board:positionKey(board,size,turn).split(':')[2],requestedDepth,budget,result:storedResult})})
+      .then(response=>{if(!response.ok)reportSyncFailure();},reportSyncFailure);
     if(!result.interrupted&&provenPositions?.length)uploadProofs(provenPositions);
   }
   function uploadProofs(proofs){
-    if(!sharedAnalysis)return;
-    for(let i=0;i<proofs.length;i+=128)fetch('/api/proofs',{method:'POST',headers:{'content-type':'application/json'},
+    if(!sharedAnalysis())return;
+    for(let i=0;i<proofs.length;i+=128)analysisRequest('/api/proofs',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({proofs:proofs.slice(i,i+128)})}).catch(()=>{});
   }
   async function sharedProofs(board,size,turn,depth){
-    if(!sharedAnalysis)return [];
+    if(!sharedAnalysis())return [];
     const query=new URLSearchParams({size,turn,board:positionKey(board,size,turn).split(':')[2],maxPly:depth});
     const requests=['/api/proofs?'+query];
     const lists=await Promise.all(requests.map(async url=>{
-      try{const response=await fetch(url,{cache:'no-store'});if(!response.ok)return [];
+      try{const response=await analysisRequest(url,{cache:'no-store'});if(!response.ok)return [];
         const data=await response.json();return Array.isArray(data.proofs)?data.proofs:[];
       }catch{return [];}
     }));
     return lists.flat();
   }
   async function sharedLosingMoves(board,size,turn){
-    if(!sharedAnalysis)return [];
+    if(!sharedAnalysis())return [];
     try{
       const query=new URLSearchParams({size,turn,board:positionKey(board,size,turn).split(':')[2]});
-      const response=await fetch('/api/analysis/children?'+query,{cache:'no-store'});
+      const response=await analysisRequest('/api/analysis/children?'+query,{cache:'no-store'});
       if(!response.ok)return [];
       const data=await response.json();return Array.isArray(data.proofs)?data.proofs:[];
     }catch{return [];}
@@ -187,10 +205,10 @@ function createPositionEditor(config) {
     return [...merged.values()];
   }
   async function sharedEntry(board=state.board,size=state.size,turn=state.turn){
-    if(!sharedAnalysis)return null;
+    if(!sharedAnalysis())return null;
     try {
       const key=positionKey(board,size,turn).split(':')[2];
-      const response=await fetch('/api/analysis?'+new URLSearchParams({size,turn,board:key}),{cache:'no-store'});
+      const response=await analysisRequest('/api/analysis?'+new URLSearchParams({size,turn,board:key}),{cache:'no-store'});
       if(!response.ok)return null;
       const entry=await response.json();
       if(!entry?.result||!Number.isInteger(entry.result.best))return null;
@@ -236,10 +254,10 @@ function createPositionEditor(config) {
     });
   }
   async function recallManual(board,size,turn,token){
-    if(!sharedAnalysis)return;
+    if(!sharedAnalysis())return;
     try{
       const query=new URLSearchParams({size,turn,board:positionKey(board,size,turn).split(':')[2]});
-      const response=await fetch('/api/manual-moves?'+query,{cache:'no-store'});
+      const response=await analysisRequest('/api/manual-moves?'+query,{cache:'no-store'});
       if(!response.ok)return;
       const data=await response.json();
       if(token!==revision||positionKey()!==positionKey(board,size,turn)||manualSaving)return;
@@ -249,13 +267,13 @@ function createPositionEditor(config) {
   }
   async function setManualMark(column,mark){
     const check=inspect(),size=state.size,turn=state.turn,board=state.board.slice(),key=positionKey(board,size,turn);
-    if(!sharedAnalysis||manualSaving||state.running||!check.valid||!Number.isInteger(column)||column<0||column>=size||check.heights[column]>=gravityHeight(size)||!['win','loss'].includes(mark))return false;
+    if(!sharedAnalysis()||manualSaving||state.running||!check.valid||!Number.isInteger(column)||column<0||column>=size||check.heights[column]>=gravityHeight(size)||!['win','loss'].includes(mark))return false;
     const before={...(manualMarks.get(key)||{})},next={...before},value=before[column]===mark?null:mark;
     const symmetric=mirrorKey(key)===key,paired=size-1-column;
     for(const c of symmetric?[column,paired]:[column]){if(value)next[c]=value;else delete next[c];}
     manualMarks.set(key,next);manualSaving=true;manualMessage='保存中…';revision++;paint();
     try{
-      const response=await fetch('/api/manual-moves',{method:'PUT',headers:{'content-type':'application/json'},
+      const response=await analysisRequest('/api/manual-moves',{method:'PUT',headers:{'content-type':'application/json'},
         body:JSON.stringify({size,turn,board:key.split(':')[2],column,mark:value})});
       if(!response.ok)throw Error('save failed');
       manualMessage='保存しました。';return true;
@@ -402,8 +420,8 @@ function createPositionEditor(config) {
     $('editor-result').hidden=!stats;
     if(!fast){
       const labels=manualMarks.get(positionKey())||{},list=$('editor-manual-list');list.replaceChildren();
-      $('editor-manual-panel').hidden=!sharedAnalysis||!check.valid;
-      if(sharedAnalysis&&check.valid)for(let column=0;column<state.size;column++){
+      $('editor-manual-panel').hidden=!sharedAnalysis()||!check.valid;
+      if(sharedAnalysis()&&check.valid)for(let column=0;column<state.size;column++){
         if(check.heights[column]>=gravityHeight(state.size))continue;
         const row=document.createElement('div');row.className='editor-manual-row';
         const title=document.createElement('strong');title.textContent='第'+(column+1)+'列';row.append(title);
@@ -580,6 +598,39 @@ function createPositionEditor(config) {
   $('editor-fresh').addEventListener('click',()=>searchNext(true,true));
   $('editor-add-tab').addEventListener('click',()=>addTab());
   $('editor-copy-tab').addEventListener('click',()=>addTab(true));
+  if(syncOrigin){
+    $('editor-sync').hidden=false;
+    $('editor-sync-forget').hidden=!syncKey;
+    if(syncKey)syncStatus('同期キーをこのブラウザに保存済みです。');
+    $('editor-sync-form').addEventListener('submit',async event=>{
+      event.preventDefault();
+      const input=$('editor-sync-key'),key=input.value.trim();
+      if(!key||state.running)return;
+      const submit=event.submitter;
+      if(submit)submit.disabled=true;
+      syncStatus('接続を確認しています…');
+      try{
+        const response=await analysisRequest('/api/sync',{},key);
+        if(!response.ok){
+          syncStatus(response.status===401?'同期キーが一致しません。':'同期サービスに接続できませんでした。');
+          return;
+        }
+        syncKey=key;input.value='';
+        let saved=true;
+        try{localStorage.setItem(SYNC_KEY,key);}catch{saved=false;}
+        syncStatus(saved?'接続しました。':'このセッションで接続しました。');
+        $('editor-sync-forget').hidden=false;paint();recallShared();
+      }catch{syncStatus('同期サービスに接続できませんでした。');}
+      finally{if(submit)submit.disabled=false;}
+    });
+    $('editor-sync-forget').addEventListener('click',()=>{
+      if(state.running||manualSaving)return;
+      syncKey='';revision++;manualMarks.clear();verifiedProofCache.clear();rejectedMoves.clear();
+      try{localStorage.removeItem(SYNC_KEY);}catch{/* Private storage may be unavailable. */}
+      $('editor-sync-forget').hidden=true;
+      syncStatus('接続を解除しました。');paint();
+    });
+  }
   $('editor-legacy-export').addEventListener('click',()=>{
     if(!legacyExport)return;
     const url=URL.createObjectURL(new Blob([legacyExport],{type:'application/json'})),link=document.createElement('a');

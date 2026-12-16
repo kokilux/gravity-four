@@ -176,7 +176,7 @@ function verifyProof(proof,children,known){
   if(children.length&&outcomes.every(value=>value===1))return {outcome:-1,best:proof.best};
   return null;
 }
-export default {
+const application = {
   async fetch(request,env){
     const url=new URL(request.url),path=url.pathname;
     if(path==='/api/analysis/children'){
@@ -422,5 +422,49 @@ export default {
     const html=pages[path==='/'?'/index.html':path];
     if(!html)return new Response('Not found',{status:404});
     return new Response(request.method==='HEAD'?null:html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+  }
+};
+
+async function authorized(request, secret) {
+  const value = request.headers.get('Authorization') || '';
+  if (!secret || !value.startsWith('Bearer ') || value.length > 512) return false;
+  const encoder = new TextEncoder();
+  const digest = async text => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+  const [supplied, expected] = await Promise.all([digest(value.slice(7)), digest(secret)]);
+  return supplied.reduce((difference, byte, i) => difference | (byte ^ expected[i]), 0) === 0;
+}
+
+export default {
+  async fetch(request, env) {
+    if (!env.PAGES_ORIGIN) return application.fetch(request, env);
+
+    const origin = request.headers.get('Origin');
+    if (origin && origin !== env.PAGES_ORIGIN) return json({error:'Origin not allowed'}, 403);
+
+    const path = new URL(request.url).pathname;
+    if (!path.startsWith('/api/')) return json({error:'Not found'}, 404);
+
+    const headers = {
+      'Access-Control-Allow-Origin': env.PAGES_ORIGIN,
+      'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Vary': 'Origin'
+    };
+    if (request.method === 'OPTIONS') return new Response(null, {status:204, headers});
+
+    let response;
+    if (!await authorized(request, env.SYNC_KEY)) {
+      response = json({error:'Invalid sync key'}, 401);
+    } else if (path === '/api/sync' && request.method === 'GET') {
+      response = env.DB ? json({ready:true}) : json({error:'Database unavailable'}, 503);
+    } else {
+      try {
+        response = await application.fetch(request, env);
+      } catch {
+        response = json({error:'Analysis storage unavailable'}, 503);
+      }
+    }
+    for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+    return response;
   }
 };
