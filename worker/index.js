@@ -2,6 +2,7 @@
 const pages=__PAGES__;
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const height=size=>size===7?6:9;
+const D1_MAX_BOUND_PARAMETERS=100;
 const mirrorBoard=(board,size)=>Array.from({length:size},(_,c)=>board.slice((size-1-c)*height(size),(size-c)*height(size))).join('');
 const mirrorResult=(result,size)=>result&&({...result,best:size-1-result.best,pv:result.pv?.map(c=>size-1-c),moveScores:result.moveScores?.map(move=>({...move,column:size-1-move.column,
   ...(Number.isInteger(move.reply)?{reply:size-1-move.reply}:{})}))});
@@ -222,7 +223,7 @@ const application = {
         const proofs=data.proofs.map(normalizedProof);
         if(proofs.some(x=>!x))return json({error:'Invalid proof'},400);
         const descendants=proofs.map(nextPositions),keys=[...new Set(descendants.flat().map(child=>child.key))],known=new Map();
-        for(let i=0;i<keys.length;i+=800){const chunk=keys.slice(i,i+800);
+        for(let i=0;i<keys.length;i+=D1_MAX_BOUND_PARAMETERS){const chunk=keys.slice(i,i+D1_MAX_BOUND_PARAMETERS);
           const rows=await env.DB.prepare('SELECT position_key, outcome FROM proven_positions WHERE verified=1 AND position_key IN ('+chunk.map(()=>'?').join(',')+')').bind(...chunk).all();
           for(const row of rows.results||[])known.set(row.position_key,row.outcome);
         }

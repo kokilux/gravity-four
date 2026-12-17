@@ -3,7 +3,9 @@ import {readFileSync} from 'node:fs';
 import worker from '../dist/server/index.js';
 const pagesOrigin='https://kokilux.github.io',apiOrigin='https://gravity-four.example.test',syncKey='fixture-only-test-key';
 const rows=new Map(),checkpoints=new Map(),verified=new Map(),moveRows=new Map(),manualRows=new Map();
-const db={prepare(sql){return {bind(...args){return {
+const db={async batch(statements){return Promise.all(statements.map(statement=>statement.run()));},prepare(sql){return {bind(...args){
+  assert.ok(args.length<=100,'D1 accepts at most 100 bound parameters per query');
+  return {
   async first(){if(sql.includes('proven_positions'))return args.map(key=>verified.get(key)).find(Boolean)||null;
     const x=sql.includes('analysis_checkpoints')?checkpoints.get(args[0]):rows.get(args[0]);return x&&{result:JSON.stringify(x.result),requested_depth:x.requestedDepth,budget:x.budget};},
   async all(){if(sql.includes('manual_move_marks'))return {results:[...manualRows.values()].filter(row=>row.position_key===args[0])};
@@ -173,3 +175,15 @@ assert.deepEqual((await (await sync('/api/manual-moves?'+sharedQuery)).json()).m
   {column:2,mark:'win'},{column:4,mark:'win'}
 ]);
 console.log('PASS: authenticated GitHub Pages clients share results, checkpoints and manual marks');
+
+const proofBatch=[];
+for(const stone of ['1','2'])for(let column=0;column<9;column++){
+  proofBatch.push({size:9,turn:1,board:'0'.repeat(column*9)+stone+'0'.repeat(80-column*9),outcome:1,best:0});
+}
+const lastParent=proofBatch.at(-1).board;
+const lastChild=lastParent.slice(0,73)+'1'+lastParent.slice(74);
+verified.set('9:2:'+lastChild,{outcome:-1,best:null,verified:1});
+const proofResponse=await sync('/api/proofs','POST',{proofs:proofBatch});
+assert.equal(proofResponse.status,200);
+assert.deepEqual(await proofResponse.json(),{saved:proofBatch.length,verified:1},'finds an outcome in the second lookup');
+console.log('PASS: proof lookups span multiple D1 queries within the parameter limit');
