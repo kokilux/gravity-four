@@ -28,6 +28,7 @@ function createPositionEditor(config) {
   const MAX_TABS=12,MAX_CACHE=240,TIME_LIMITS=[1,5,15,30,60,120,300,600,1800,3600];
   let state={size:9,board:Array(100).fill(0),turn:1,brush:1,depth:14,timeLimit:30,autoPlay:false,result:null,progress:null,running:false,message:''};
   let active=false,initialized=false,revision=0,history=[],redoHistory=[],cells=[],clockTimer=null,searchStarted=0,preparing=false;
+  let lastCheckpoint=null,nextSyncAt=0,progressDetails='';
   const limit=(value,min,max)=>Math.max(min,Math.min(max,Math.round(Number(value)||min)));
   const durationLabel=seconds=>seconds>=120?seconds/60+'分':seconds+'秒';
   let tabs=[],currentId=1,nextId=2,cache=[];
@@ -151,7 +152,8 @@ function createPositionEditor(config) {
   }
   function resumableEntry(board=state.board,size=state.size,turn=state.turn,target=inspect().effectiveDepth){
     const key=positionKey(board,size,turn),entries=entriesFor(key,size),best=entries.filter(e=>e.result?.checkpoint?.version===1&&e.result.depth<target&&
-      !e.result.proven&&!e.result.forcedMove).sort((a,b)=>b.result.depth-a.result.depth)[0];
+      !e.result.proven&&!e.result.forcedMove).sort((a,b)=>b.result.depth-a.result.depth||
+        (b.result.checkpoint.work??b.result.nodes??0)-(a.result.checkpoint.work??a.result.nodes??0))[0];
     return best?{...best,result:{...best.result,moveScores:mergeScores(key,size,...entries.map(e=>e.result.moveScores))}}:null;
   }
   function sufficient(entry,depth=inspect().effectiveDepth,budget=state.timeLimit*1000){
@@ -159,7 +161,7 @@ function createPositionEditor(config) {
   }
   function recall(){const entry=cachedEntry();state.result=entry?{...clone(entry.result),fromCache:true}:null;
     state.message=entry?'保存済みの探索結果を表示しています。':'ここから探索できます。';}
-  function rememberResult(result,board,turn,size,requestedDepth,budget){
+  function rememberResult(result,board,turn,size,requestedDepth,budget,sync=true){
     if(!Number.isInteger(result?.best)||result.best<0||result.best>=size||!Number.isFinite(result.score)||!Number.isInteger(result.depth))return;
     const {provenPositions,...storedResult}=result;
     const key=positionKey(board,size,turn),previousScores=entriesFor(key,size).map(e=>e.result.moveScores);
@@ -169,9 +171,9 @@ function createPositionEditor(config) {
     storedResult.moveScores=mergeScores(key,size,storedResult.moveScores,...previousScores);
     cache.push({key,requestedDepth,budget,result:clone({...storedResult,applied:false,appliedCell:undefined,fromCache:false})});
     if(cache.length>MAX_CACHE)cache.splice(0,cache.length-MAX_CACHE);persist();
-    if(sharedAnalysis())analysisRequest('/api/analysis',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({size,turn,board:positionKey(board,size,turn).split(':')[2],requestedDepth,budget,result:storedResult})})
+    if(sync&&sharedAnalysis())analysisRequest('/api/analysis',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({size,turn,board:positionKey(board,size,turn).split(':')[2],requestedDepth,budget,result:storedResult})})
       .then(response=>{if(!response.ok)reportSyncFailure();},reportSyncFailure);
-    if(!result.interrupted&&provenPositions?.length)uploadProofs(provenPositions);
+    if(sync&&!result.interrupted&&provenPositions?.length)uploadProofs(provenPositions);
   }
   function uploadProofs(proofs){
     if(!sharedAnalysis())return;
@@ -216,7 +218,9 @@ function createPositionEditor(config) {
       correctStoredDistance(entry.result);
       if(entry.resume?.checkpoint&&Number.isInteger(entry.resume.depth)){
         const resumeKey=positionKey(board,size,turn);
-        if(!cache.some(e=>e.key===resumeKey&&e.result?.checkpoint?.depth>=entry.resume.depth)){
+        const work=entry.resume.checkpoint.work??entry.resume.nodes??0;
+        if(!cache.some(e=>e.key===resumeKey&&e.result?.checkpoint&&
+          (e.result.depth>entry.resume.depth||e.result.depth===entry.resume.depth&&(e.result.checkpoint.work??e.result.nodes??0)>=work))){
           cache.push({key:resumeKey,requestedDepth:entry.resume.depth,budget:entry.budget,result:entry.resume});
         }
       }
@@ -342,9 +346,15 @@ function createPositionEditor(config) {
     if(!wasPreparing)config.stop();
     if(keepPartial&&state.progress?.moveScores?.length&&Number.isInteger(state.progress.best)&&state.progress.best>=0){
       state.result={...state.progress,interrupted:true,requestedDepth:state.depth,effectiveDepth:inspect().effectiveDepth};
+      if(lastCheckpoint){
+        if(lastCheckpoint.depth===state.result.depth&&!state.result.proven&&!state.result.forcedMove)
+          state.result.checkpoint=lastCheckpoint.checkpoint;
+        else if(!state.result.checkpoint)
+          rememberResult(lastCheckpoint,state.board,state.turn,state.size,state.depth,Math.round(lastCheckpoint.elapsed));
+      }
       rememberResult(state.result,state.board,state.turn,state.size,state.depth,0);
     }
-    state.progress=null;state.message='探索を停止しました。盤面は変更していません。';
+    state.progress=null;lastCheckpoint=null;state.message='探索を停止しました。盤面は変更していません。';
     persist();
   }
   function changed(message='') {
@@ -373,6 +383,13 @@ function createPositionEditor(config) {
     $('editor-depth-range').max=gravityCapacity(state.size);$('editor-depth-number').max=gravityCapacity(state.size);
     $('editor-depth-range').value=state.depth;$('editor-depth-number').value=state.depth;$('editor-depth-label').textContent=state.depth;
     $('editor-time-limit').value=state.timeLimit;
+  }
+  function paintSearchCounters(stats){
+    $('editor-nodes').textContent=stats.nodes!=null?Number(stats.nodes).toLocaleString('ja-JP'):'—';
+    $('editor-elapsed').textContent=stats.elapsed!=null?(stats.elapsed/1000).toFixed(2)+'秒':'—';
+  }
+  function progressStatus(stats){
+    return stats.note||(stats.searchingDepth?stats.searchingDepth+'手目を探索中':'反復深化で探索中');
   }
   function paint(fast=false) {
     if(!active)return;
@@ -441,11 +458,10 @@ function createPositionEditor(config) {
       $('editor-best-col').textContent=Number.isInteger(stats.best)&&stats.best>=0?'第'+String(stats.best+1).padStart(2,'0')+'列':'—';
       const depth=stats.depth||0;
       $('editor-reached-depth').textContent=stats.reason===7?'不明':depth+'手';$('editor-reached-label').textContent=stats.reason===7?'確定までの手数':stats.forcedMove?'即決判定':stats.certificate?'検証した手順長':'完了深度';
-      $('editor-nodes').textContent=stats.nodes!=null?Number(stats.nodes).toLocaleString('ja-JP'):'—';
-      $('editor-elapsed').textContent=stats.elapsed!=null?(stats.elapsed/1000).toFixed(2)+'秒':'—';
+      paintSearchCounters(stats);
       $('editor-score').textContent=stats.forcedMove?'未評価（唯一の手）':stats.reason===7||Math.abs(stats.score)===99889?(stats.score>0?'勝利確定':'敗北確定')+'（手数不明）':stats.score!=null?(stats.score>0?'+':'')+stats.score:'—';
       $('editor-result-color').textContent=COLORS[stats.turn||state.turn].name+(stats.applied?'の配置前の候補':'の次の候補');
-      $('editor-result-status').textContent=state.running?'反復深化で探索中':stats.applied?'配置前の結果 · 1手配置済み':stats.fromCache?'保存済みの結果':stats.forcedMove?'唯一の手を即決':stats.interrupted?'停止時点の候補':stats.proven?'勝敗を探索内で確認':depth>=(stats.effectiveDepth||check.effectiveDepth)?'目標深度まで完了':'時間上限で終了 · 到達深度を表示';
+      $('editor-result-status').textContent=state.running?progressStatus(stats):stats.applied?'配置前の結果 · 1手配置済み':stats.fromCache?'保存済みの結果':stats.forcedMove?'唯一の手を即決':stats.interrupted?'停止時点の候補':stats.proven?'勝敗を探索内で確認':depth>=(stats.effectiveDepth||check.effectiveDepth)?'目標深度まで完了':'時間上限で終了 · 到達深度を表示';
       const line=$('editor-pv');line.replaceChildren();
       (stats.pv||[]).slice(0,12).forEach((c,i)=>{if(i){const arrow=document.createElement('span');arrow.className='pv-arrow';arrow.textContent='→';line.append(arrow);}const chip=document.createElement('span');chip.className='pv-chip p'+(i%2?3-(stats.turn||state.turn):(stats.turn||state.turn));chip.textContent=c+1;line.append(chip);});
       const labels=manualMarks.get(positionKey())||{};
@@ -516,7 +532,8 @@ function createPositionEditor(config) {
     const token=++revision,board=state.board.slice(),turn=state.turn,size=state.size,depth=check.effectiveDepth,budget=state.timeLimit*1000;
     const key=positionKey(board,size,turn);
     if(clean){cache=cache.filter(entry=>entry.key!==key);ignoredSharedKeys.add(key);verifiedProofCache.delete(key);persist();}
-    state.result=null;state.progress=null;state.running=true;preparing=false;state.message='';searchStarted=performance.now();paint();
+    state.result=null;state.progress=null;state.running=true;preparing=false;state.message='';searchStarted=performance.now();
+    lastCheckpoint=null;nextSyncAt=searchStarted+30000;progressDetails='';paint();
     clearInterval(clockTimer);clockTimer=setInterval(()=>{
       if(!state.running||preparing)return;
       const elapsed=performance.now()-searchStarted;
@@ -549,7 +566,7 @@ function createPositionEditor(config) {
       const checkpointEntry=clean?null:resumableEntry(board,size,turn,depth);
       const resume=checkpointEntry?.result||(!clean?previous?.result:null);
       state.message=checkpointEntry?'保存済みの'+resume.depth+'手先から深掘りしています。':resume?.moveScores?.length?'候補ごとの評価を引き継いで探索しています。':'';paint();
-      const result=await config.search(board,turn,budget,depth,size,resume,proofs,uploadProofs,{fresh:clean});
+      const result=await config.search(board,turn,budget,depth,size,resume,proofs,{fresh:clean});
       if(token!==revision||!active)return null;
       if(refutedByProofs({key:positionKey(board,size,turn),result},verifiedProofCache.get(positionKey(board,size,turn))||[],board,size,turn)){
         state.running=false;clearInterval(clockTimer);clockTimer=null;state.progress=null;
@@ -571,8 +588,20 @@ function createPositionEditor(config) {
   }
   function progress(data) {
     if(!active||!state.running)return;state.progress={...data,turn:state.turn};
-    if(data.checkpoint?.depth>0)rememberResult({...state.progress,interrupted:true},state.board,state.turn,state.size,state.depth,Math.max(20,Math.round(data.elapsed||0)));
-    $('editor-progress-fill').style.width=Math.min(100,(data.elapsed||0)/(state.timeLimit*1000)*100)+'%';paint(true);
+    if(data.checkpoint?.depth>0){
+      const now=performance.now(),sync=now>=nextSyncAt;
+      if(sync)nextSyncAt=now+30000;
+      lastCheckpoint={...state.progress,interrupted:true};
+      rememberResult(lastCheckpoint,state.board,state.turn,state.size,state.depth,Math.max(20,Math.round(data.elapsed||0)),sync);
+    }
+    $('editor-progress-fill').style.width=Math.min(100,(data.elapsed||0)/(state.timeLimit*1000)*100)+'%';
+    const details=JSON.stringify([data.depth,data.best,data.score,data.reason,data.proven,data.forcedMove,data.certificate,data.pv,data.moveScores]);
+    if(details!==progressDetails){
+      progressDetails=details;paint(true);
+    }else{
+      paintSearchCounters(data);
+      $('editor-result-status').textContent=progressStatus(data);
+    }
   }
   function stop(){cancel(true);paint();}
   function applyBest() {

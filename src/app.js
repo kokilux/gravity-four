@@ -138,7 +138,6 @@ function ensureWorker() {
       const job=activeJob;
       if(!job||job.id!==data.id||job.session!==session||job.transport!=='worker')return;
       if(data.type==='progress')reportJobProgress(job,data);
-      else if(data.type==='proofs')job.onProofBatch?.(data.proofs);
       else if(data.type==='error')activateMainEngine(new Error(data.message||'Worker search failed'));
       else if(data.type==='result') {
         try{validateResult(job,data);completeJob(job,data);}
@@ -164,7 +163,10 @@ function validateResult(job,result) {
 function reportJobProgress(job,data) {
   if(!validJob(job))return;
   currentStats={...data,mode:job.mode,turn:job.turn};
-  if(job.mode==='position'){positionEditor.progress(currentStats);return;}
+  if(job.mode==='position'){
+    if(data.engine==='js'&&engineKind!=='js'){engineKind='js';paintEngineBadge();}
+    positionEditor.progress(currentStats);return;
+  }
   paintAnalysis();paintEngineStatus();
 }
 function completeJob(job,data) {
@@ -187,7 +189,7 @@ function dispatchActiveJob() {
   if(useMainEngine) {
     job.started=true;job.transport='main';job.recovering=false;
     const engine=ensureMainEngine();
-    const options={size:job.size,cancelled:()=>!validJob(job),progress:data=>reportJobProgress(job,data),resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,proofBatch:job.onProofBatch,fresh:job.fresh};
+    const options={size:job.size,cancelled:()=>!validJob(job),progress:data=>reportJobProgress(job,data),resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,fresh:job.fresh};
     const run=job.mode==='opening'
       ?engine.opening(job.budget,options)
       :engine.analyze(job.board,job.turn,job.budget,job.maxDepth,options);
@@ -231,7 +233,7 @@ function runSearch(mode,board,turn,budget,searchOptions={}) {
   },80);
   return new Promise((resolve,reject)=>{
     const id=++jobCounter;
-    activeJob={id,resolve,reject,session,mode,turn,board:Array.from(board),size:searchOptions.size||game.size,maxDepth:searchOptions.maxDepth||100,budget,resumable:!!searchOptions.resumable,resume:searchOptions.resume,provenPositions:searchOptions.provenPositions,onProofBatch:searchOptions.onProofBatch,fresh:!!searchOptions.fresh,started:false,cancelled:false};
+    activeJob={id,resolve,reject,session,mode,turn,board:Array.from(board),size:searchOptions.size||game.size,maxDepth:searchOptions.maxDepth||100,budget,resumable:!!searchOptions.resumable,resume:searchOptions.resume,provenPositions:searchOptions.provenPositions,fresh:!!searchOptions.fresh,started:false,cancelled:false};
     ensureWorker();dispatchActiveJob();
   });
 }
@@ -709,8 +711,8 @@ document.addEventListener('keydown',event=>{
 });
 positionEditor=createPositionEditor({
   getMatch:()=>clone({size:game.size,board:game.board,turn:game.turn}),
-  search:async(board,turn,budget,maxDepth,size,resume,provenPositions,onProofBatch,opts={})=>{
-    const result=await runSearch('position',board,turn,budget,{maxDepth,size,resumable:true,resume,provenPositions,onProofBatch,fresh:!!opts.fresh});
+  search:async(board,turn,budget,maxDepth,size,resume,provenPositions,opts={})=>{
+    const result=await runSearch('position',board,turn,budget,{maxDepth,size,resumable:true,resume,provenPositions,fresh:!!opts.fresh});
     currentStats=null;render();return result;
   },
   stop:()=>{session++;cancelWork();render();},onPaint:paintModeSwitch

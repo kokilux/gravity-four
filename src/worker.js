@@ -41,8 +41,7 @@ async function analyze(board, turn, budget, maxDepth = 100) {
   }
   if(!jsEngine||activeJob?.fresh)jsEngine=createStrongJavaScriptEngine();
   const job=activeJob;
-  return jsEngine.search(board,turn,budget,maxDepth,{size,quickDecisions:true,quiet:job.quiet,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,ignoreProofs:job.fresh,
-    proofBatch:proofs=>{if(activeJob===job)postMessage({type:'proofs',id:job.id,proofs});},
+  return jsEngine.search(board,turn,budget,maxDepth,{size,quickDecisions:true,quiet:job.quiet,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,ignoreProofs:job.fresh,uninterrupted:job.resumable,
     progress:data=>{if(activeJob===job)postMessage({type:'progress',id:job.id,...data});}});
 }
 

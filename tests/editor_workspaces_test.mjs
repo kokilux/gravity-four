@@ -106,7 +106,7 @@ assert.equal(resumed.editor.closeTab(secondId),false,'last tab cannot be closed'
 const pending=[];
 saved.clear();
 const freshOptions=[];
-const cleanHarness=harness((board,turn,budget,depth,size,resume,proofs,batch,options)=>{
+const cleanHarness=harness((board,turn,budget,depth,size,resume,proofs,options)=>{
   freshOptions.push({resume,proofs,options});return result(board,turn,budget,depth);
 });
 await cleanHarness.editor.search();await cleanHarness.editor.fresh();
@@ -214,11 +214,21 @@ assert.equal(harness(result).editor.getState().timeLimit,3600,'long analysis lim
 console.log('PASS: one-hour analysis selection and persistence');
 saved.clear();
 const longPending=[];
-const partial=harness(()=>new Promise(resolve=>longPending.push(resolve))).editor;
+const syncedCheckpoints=[];
+const partial=harness(()=>new Promise(resolve=>longPending.push(resolve)),async (url,options)=>{
+  if(url==='/api/analysis'&&options?.method==='PUT')syncedCheckpoints.push(JSON.parse(options.body).result.checkpoint);
+  return {ok:false};
+}).editor;
 partial.setDepth(30);partial.setTimeLimit(3600);
 const ongoing=partial.search();
-partial.progress({best:4,score:27,depth:12,elapsed:16000,nodes:800,pv:[4],checkpoint:{version:1,size:9,turn:1,rootLo:1,rootHi:2,depth:12,entries:[]}});
+await new Promise(resolve=>setTimeout(resolve,0));
+const checkpointProgress={best:4,score:27,depth:12,elapsed:4000,nodes:800,pv:[4],moveScores:[{column:4,score:27,depth:12}]};
+partial.progress({...checkpointProgress,checkpoint:{version:1,size:9,turn:1,rootLo:1,rootHi:2,depth:12,work:800,entries:[]}});
+partial.progress({...checkpointProgress,elapsed:5000});
+assert.equal(syncedCheckpoints.length,0,'frequent progress snapshots stay local during short searches');
 partial.stop();longPending.shift()(result([],1,3600000,30));await ongoing;
+assert.equal(syncedCheckpoints.length,1,'cancel syncs the latest checkpoint once');
+assert.equal(syncedCheckpoints[0].work,800,'later UI updates do not drop the checkpoint');
 const resumedAfterStop=harness((board,turn,budget,depth,size,resume)=>result(board,turn,budget,depth)).editor;
 resumedAfterStop.setDepth(30);
 assert.equal(resumedAfterStop.getState().result.depth,12,'the periodic checkpoint survives cancellation and reload');

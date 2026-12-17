@@ -18,7 +18,8 @@ const db={async batch(statements){return Promise.all(statements.map(statement=>s
     if(sql.includes('INSERT INTO proven_positions')){verified.set(args[0],{outcome:1,best:args[5],verified:1});return;}
     if(sql.includes('INSERT INTO move_evaluations')){const [key,column,result,depth,proven]=args,id=key+':'+column,old=moveRows.get(id);
       if(!old||proven>old.proven||proven===old.proven&&depth>=old.depth)moveRows.set(id,{position_key:key,column,result,depth,proven});return;}
-    if(sql.includes('analysis_checkpoints')){const [key,depth,encoded]=args,old=checkpoints.get(key);if(!old||depth>old.depth)checkpoints.set(key,{depth,result:JSON.parse(encoded)});return;}
+    if(sql.includes('analysis_checkpoints')){const [key,depth,encoded]=args,old=checkpoints.get(key),result=JSON.parse(encoded);
+      if(!old||depth>old.depth||depth===old.depth&&result.checkpoint.work>(old.result.checkpoint.work??old.result.nodes??0))checkpoints.set(key,{depth,result});return;}
     const [key,encoded,requestedDepth,budget,rank]=args,old=rows.get(key);if(!old||rank>old.rank||old.result.reason===7)rows.set(key,{result:JSON.parse(encoded),requestedDepth,budget,rank});}
 };}};}};
 const url='https://example.test/api/analysis',board='0'.repeat(42),query=new URLSearchParams({size:7,turn:1,board});
@@ -169,7 +170,10 @@ assert.equal((await sync('/api/analysis','PUT',{size:7,turn:2,board,requestedDep
   result:{best:3,score:9,depth:5,checkpoint:sharedCheckpoint}})).status,200);
 const fromSecondDevice=await (await sync('/api/analysis?'+sharedQuery)).json();
 assert.equal(fromSecondDevice.result.best,3);
-assert.deepEqual(fromSecondDevice.resume.checkpoint,sharedCheckpoint);
+assert.deepEqual(fromSecondDevice.resume.checkpoint,{...sharedCheckpoint,work:0});
+for(const work of [4000,2000])assert.equal((await sync('/api/analysis','PUT',{size:7,turn:2,board,requestedDepth:8,budget:1000,
+  result:{best:3,score:9,depth:5,checkpoint:{...sharedCheckpoint,work}}})).status,200);
+assert.equal((await (await sync('/api/analysis?'+sharedQuery)).json()).resume.checkpoint.work,4000,'new work at the same depth replaces an older checkpoint without regressing');
 assert.equal((await sync('/api/manual-moves','PUT',{size:7,turn:2,board,column:2,mark:'win'})).status,200);
 assert.deepEqual((await (await sync('/api/manual-moves?'+sharedQuery)).json()).marks,[
   {column:2,mark:'win'},{column:4,mark:'win'}

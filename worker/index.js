@@ -70,7 +70,8 @@ function normalizedCheckpoint(value,size,turn,result){
       !Number.isInteger(depth)||depth<1||depth>size*height(size)||!Number.isInteger(best)||best<0||best>=size||![0,1,2].includes(flag))return null;
     entries.push(entry);
   }
-  return {version:1,size,turn,rootLo:value.rootLo,rootHi:value.rootHi,depth:value.depth,entries};
+  const work=Number.isSafeInteger(value.work)&&value.work>=0?value.work:result.nodes;
+  return {version:1,size,turn,rootLo:value.rootLo,rootHi:value.rootHi,depth:value.depth,work,entries};
 }
 function four(board,size,color){
   const rows=height(size);
@@ -412,7 +413,9 @@ const application = {
           await env.DB.prepare(`INSERT INTO analysis_checkpoints (position_key, depth, result, updated_at)
             VALUES (?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(position_key) DO UPDATE SET depth=excluded.depth, result=excluded.result, updated_at=CURRENT_TIMESTAMP
-            WHERE excluded.depth>analysis_checkpoints.depth`)
+            WHERE excluded.depth>analysis_checkpoints.depth OR (excluded.depth=analysis_checkpoints.depth AND
+            json_extract(excluded.result, '$.checkpoint.work')>
+              COALESCE(json_extract(analysis_checkpoints.result, '$.checkpoint.work'),json_extract(analysis_checkpoints.result, '$.nodes'),0))`)
             .bind(key,result.depth,JSON.stringify({...stored,checkpoint})).run();
         }
         return json({saved:true});

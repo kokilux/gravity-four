@@ -10,9 +10,10 @@ for(const size of [7,9]){
   const first=await engine.search(board,1,3000,3,{size,tactical:false,resumable:true});
   assert.equal(first.depth,3);assert.equal(first.checkpoint?.depth,3);assert.ok(first.checkpoint.entries.length);
   const depths=[];
-  const resumed=await vm.runInContext('createStrongJavaScriptEngine()',ctx).search(board,1,3000,4,{size,tactical:false,resumable:true,resume:first,progress:data=>depths.push(data.depth)});
+  const resumed=await vm.runInContext('createStrongJavaScriptEngine()',ctx).search(board,1,3000,4,{size,tactical:false,resumable:true,uninterrupted:true,resume:first,progress:data=>depths.push(data.depth)});
   assert.equal(resumed.resumedFrom,3);assert.equal(resumed.depth,4);
   assert.ok(depths.every(depth=>depth>=3),'resumed analysis skips completed shallow iterations');
+  assert.ok(resumed.checkpoint.work>first.checkpoint.work,'checkpoint accounts for new work at the resumed position');
   const fresh=await vm.runInContext('createStrongJavaScriptEngine()',ctx).search(board,1,3000,4,{size,tactical:false});
   assert.equal(resumed.score,fresh.score);assert.equal(resumed.best,fresh.best);
   const refuted=board.slice(),rows=size===7?6:9;let row=0;

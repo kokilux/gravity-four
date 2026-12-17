@@ -26,12 +26,18 @@ function createStrongJavaScriptEngine() {
   }
   function position(input,size) {
     const g=geometry(size),b=Uint8Array.from(input),h=new Uint8Array(size),a=new Uint8Array(g.count),d=new Uint8Array(g.count),empty=g.xor.slice(),wa=new Uint8Array(100),wd=new Uint8Array(100);
-    const p={g,b,h,a,d,empty,wa,wd,hashLo:0,hashHi:0,mirrorLo:0,mirrorHi:0,score:0,pieces:0,counts:[0,0]};
+    const p={g,b,h,a,d,empty,wa,wd,threatRows:new Uint16Array(size),hashLo:0,hashHi:0,mirrorLo:0,mirrorHi:0,score:0,pieces:0,counts:[0,0]};
     // Build from an empty board using the same reversible updates as search.
     b.fill(0);for(let c=0;c<size;c++)for(let r=0;r<g.rows&&input[c*10+r];r++)make(p,c,input[c*10+r]-1);
     return p;
   }
   function line(a,b){return a&&!b?weights[a]:b&&!a?-weights[b]:0;}
+  function changeThreat(p,refs,i,delta){
+    refs[i]+=delta;
+    const column=Math.floor(i/10),bit=1<<(i%10);
+    if(p.wa[i]||p.wd[i])p.threatRows[column]|=bit;
+    else p.threatRows[column]&=~bit;
+  }
   function change(p,c,s,undo) {
     const r=undo?--p.h[c]:p.h[c]++,i=c*10+r,code=i*2+s,mirror=((p.g.size-1-c)*10+r)*2+s;
     const delta=undo?-1:1;
@@ -39,13 +45,13 @@ function createStrongJavaScriptEngine() {
     p.score+=delta*(s?-p.g.center[c]:p.g.center[c]);
     for(let k=0;k<p.g.linkCount[i];k++) {
       const id=p.g.links[i*16+k],oldA=p.a[id],oldB=p.d[id];
-      if(oldA===3&&!oldB)p.wa[p.empty[id]]--;
-      if(oldB===3&&!oldA)p.wd[p.empty[id]]--;
+      if(oldA===3&&!oldB)changeThreat(p,p.wa,p.empty[id],-1);
+      if(oldB===3&&!oldA)changeThreat(p,p.wd,p.empty[id],-1);
       p.score-=line(oldA,oldB);p.empty[id]^=i;
       if(s)p.d[id]+=delta;else p.a[id]+=delta;
       const na=p.a[id],nb=p.d[id];p.score+=line(na,nb);
-      if(na===3&&!nb)p.wa[p.empty[id]]++;
-      if(nb===3&&!na)p.wd[p.empty[id]]++;
+      if(na===3&&!nb)changeThreat(p,p.wa,p.empty[id],1);
+      if(nb===3&&!na)changeThreat(p,p.wd,p.empty[id],1);
     }
     p.b[i]=undo?0:s+1;p.pieces+=delta;p.counts[s]+=delta;
   }
@@ -58,12 +64,17 @@ function createStrongJavaScriptEngine() {
   }
   function evaluation(p,s) {
     let score=s?-p.score:p.score;
-    for(let c=0;c<p.g.size;c++)for(let r=p.h[c];r<p.g.rows;r++) {
-      const i=c*10+r,gap=r-p.h[c],a=p.wa[i]?1:0,b=p.wd[i]?1:0;
-      let av=a?support[gap]:0,bv=b?support[gap]:0;
-      if(!(p.g.rows&1)){if(a&&!(r&1))av+=9;if(b&&(r&1))bv+=9;}
-      if(r<p.g.rows-1){if(a&&p.wa[i+1])av+=65;if(b&&p.wd[i+1])bv+=65;}
-      score+=s?bv-av:av-bv;
+    for(let c=0;c<p.g.size;c++){
+      let rows=p.threatRows[c]&(-1<<p.h[c]);
+      while(rows){
+        const bit=rows&-rows,r=31-Math.clz32(bit);
+        const i=c*10+r,gap=r-p.h[c],a=p.wa[i]?1:0,b=p.wd[i]?1:0;
+        let av=a?support[gap]:0,bv=b?support[gap]:0;
+        if(!(p.g.rows&1)){if(a&&!(r&1))av+=9;if(b&&(r&1))bv+=9;}
+        if(r<p.g.rows-1){if(a&&p.wa[i+1])av+=65;if(b&&p.wd[i+1])bv+=65;}
+        score+=s?bv-av:av-bv;
+        rows^=bit;
+      }
     }
     return Math.max(-12000,Math.min(12000,score))+5;
   }
@@ -81,28 +92,27 @@ function createStrongJavaScriptEngine() {
     // imports only the positions supplied by the verified proof store.
     knownProofs.clear();
     const p=position(input,size),side=turn-1,start=performance.now(),end=start+Math.max(20,budget),remaining=p.g.capacity-p.pieces;
-    let nodes=0,proofNodes=0,sliceEnd=0,aborted=false,iterationBest=-1,lastProgressSave=start,resumedFrom=0;
-    const moveReserve=budget<100?0:Math.min(12000,budget*.3),searchEnd=end-moveReserve;
+    let nodes=0,proofNodes=0,sliceEnd=0,aborted=false,iterationBest=-1,resumedFrom=0;
+    let searchingDepth=0,nextProgressAt=start,nextCheckpointAt=start+2000;
+    const moveReserve=budget<100?0:options.uninterrupted?Math.min(3000,budget*.1):Math.min(12000,budget*.3);
+    const searchEnd=end-moveReserve;
     const gen=++generation&65535;totalSearches++;
     const root=hash(p,side),saved=options.resume?.checkpoint;
-    const knownKey=k=>k.lo+':'+k.hi;
-    const knownAt=(q,s)=>{if(options.ignoreProofs)return null;const k=hash(q,s),proof=knownProofs.get(knownKey(k));
-      return proof&&{outcome:proof.outcome,best:proof.best<0?-1:k.mirrored?size-1-proof.best:proof.best};};
+    const proofAt=k=>{const proof=knownProofs.get(k.lo);
+      if(proof?.hi!==k.hi)return null;
+      return k.mirrored&&proof.best>=0?{outcome:proof.outcome,best:size-1-proof.best}:proof;};
+    const knownAt=(q,s)=>options.ignoreProofs||!knownProofs.size?null:proofAt(hash(q,s));
     const rememberKnown=(q,s,outcome,best)=>{const k=hash(q,s);
-      knownProofs.set(knownKey(k),{outcome,best:best<0?-1:k.mirrored?size-1-best:best});};
+      if(knownProofs.size<65536||knownProofs.has(k.lo))
+        knownProofs.set(k.lo,{hi:k.hi,outcome,best:best<0?-1:k.mirrored?size-1-best:best});};
     const encodeBoard=q=>Array.from({length:size},(_,c)=>Array.from({length:q.g.rows},(_,r)=>q.b[c*10+r]).join('')).join('');
-    const newProofs=[],seenProofs=new Set();let proofHits=0;
+    const rootPieces=p.pieces,newProofs=new Map();let proofHits=0;
     function markProof(s,outcome,best=-1,priority=false){
-      if(!options.resumable||![1,-1].includes(outcome))return;
-      const board=encodeBoard(p),identity=size+':'+(s+1)+':'+board;
+      if(!options.resumable)return;
       rememberKnown(p,s,outcome,best);
-      if(seenProofs.has(identity))return;
-      seenProofs.add(identity);
-      const proof={size,turn:s+1,board,outcome,best:best>=0?best:null};
-      if(typeof options.proofBatch==='function'){
-        newProofs.push(proof);
-        if(newProofs.length>=64)options.proofBatch(newProofs.splice(0));
-      }else if(newProofs.length<512)newProofs.push(proof);else if(priority)newProofs[newProofs.length-1]=proof;
+      if(!priority&&(p.pieces-rootPieces>4||newProofs.size>=63))return;
+      const board=encodeBoard(p);
+      newProofs.set((s+1)+':'+board,{size,turn:s+1,board,outcome,best:best>=0?best:null});
     }
     if(options.resumable&&!options.ignoreProofs&&Array.isArray(options.provenPositions))for(const item of options.provenPositions.slice(0,512)){
       if(item?.size!==size||![1,2].includes(item.turn)||![1,-1].includes(item.outcome)||typeof item.board!=='string'||item.board.length!==p.g.capacity||!/^[012]+$/.test(item.board))continue;
@@ -126,17 +136,30 @@ function createStrongJavaScriptEngine() {
     }
     function checkpoint(depth) {
       if(!options.resumable||!depth)return null;
+      const counts=new Uint32Array(remaining+1);
+      for(let i=0;i<SLOTS;i++)if(ages[i]===gen&&depths[i]>0&&depths[i]<=remaining&&bests[i]>=0)counts[depths[i]]++;
+      let cutoff=remaining,ties=256;
+      for(;cutoff>1&&counts[cutoff]<ties;cutoff--)ties-=counts[cutoff];
       const entries=[];
-      for(let i=0;i<SLOTS;i++)if(ages[i]===gen&&depths[i]>0&&bests[i]>=0){
+      for(let i=0;i<SLOTS;i++)if(ages[i]===gen&&depths[i]>=cutoff&&depths[i]<=remaining&&bests[i]>=0){
+        if(depths[i]===cutoff&&ties--<=0)continue;
         entries.push([keyLo[i],keyHi[i],values[i],depths[i],bests[i],flags[i]]);
       }
       entries.sort((a,b)=>b[3]-a[3]);
-      return {version:1,size,turn,rootLo:root.lo,rootHi:root.hi,depth,entries:entries.slice(0,256)};
+      const priorWork=resumedFrom?(saved.work??options.resume.nodes??0):0;
+      return {version:1,size,turn,rootLo:root.lo,rootHi:root.hi,depth,work:priorWork+nodes,entries};
     }
     const moveCols=new Int8Array(MAXPLY*10),moveValues=new Int32Array(MAXPLY*10),killers=new Int8Array(MAXPLY*2),history=new Int32Array(20);killers.fill(-1);
     const scratchOwn=new Int8Array(10),scratchEnemy=new Int8Array(10),rootAllowed=new Uint8Array(size);rootAllowed.fill(1);
     function active(){if(options.cancelled?.()){const e=new Error('Search cancelled');e.name='AbortError';throw e;}}
-    function check(){if(((nodes+proofNodes)&511)===0&&performance.now()>=sliceEnd)aborted=true;return !aborted;}
+    function check(){
+      if(((nodes+proofNodes)&511)===0){
+        const now=performance.now();
+        if(now>=sliceEnd)aborted=true;
+        else if(options.uninterrupted&&searchingDepth)reportProgress(now);
+      }
+      return !aborted;
+    }
     function store(p,s,depth,v,flag,best,ply) {
       const k=hash(p,s),at=k.lo&MASK;
       if((keyLo[at]!==k.lo||keyHi[at]!==k.hi)&&ages[at]===gen&&depths[at]>depth)return;
@@ -144,7 +167,11 @@ function createStrongJavaScriptEngine() {
     }
     function ordered(s,ply,forced,ttBest) {
       const own=s?p.wd:p.wa,enemy=s?p.wa:p.wd,base=ply*10;let n=0,doomed=0;
+      const symmetric=ply>0&&forced<0&&p.hashLo===p.mirrorLo&&p.hashHi===p.mirrorHi&&
+        p.b.every((cell,i)=>Math.floor(i/10)>=size||cell===p.b[(size-1-Math.floor(i/10))*10+i%10]);
+      if(symmetric&&ttBest>=0)ttBest=Math.min(ttBest,size-1-ttBest);
       for(const c of p.g.order) {
+        if(symmetric&&c>Math.floor((size-1)/2))continue;
         const r=p.h[c],i=c*10+r;
         if(r>=p.g.rows||(forced>=0&&c!==forced)||(r<p.g.rows-1&&enemy[i+1])||(!ply&&!rootAllowed[c]))continue;
         let value=p.g.center[c]*15+history[s*10+c];
@@ -171,8 +198,9 @@ function createStrongJavaScriptEngine() {
     }
     function visit(depth,alpha,beta,s,ply) {
       nodes++;if(!check())return 0;
-      if(options.resumable){
-        const proof=knownAt(p,s);
+      let k;
+      if(options.resumable&&!options.ignoreProofs&&knownProofs.size){
+        const proof=proofAt(k=hash(p,s));
         if(proof){proofHits++;if(!ply&&proof.best>=0)iterationBest=proof.best;
           // The stored proof establishes the outcome, not the mate distance.
           // A ply-dependent score here invents a short mate at the lookup node.
@@ -182,7 +210,7 @@ function createStrongJavaScriptEngine() {
       let forced=-1,forcedCount=0,legalCount=0;
       for(const c of p.g.order)if(p.h[c]<p.g.rows) {
         legalCount++;const i=c*10+p.h[c];
-        if(own[i]){if(!ply)iterationBest=c;if(options.resumable){make(p,c,s);markProof(s^1,-1);unmake(p,c,s);}markProof(s,1,c);return MATE-ply-1;}
+        if(own[i]){if(!ply)iterationBest=c;if(options.resumable&&ply<4){make(p,c,s);markProof(s^1,-1);unmake(p,c,s);}markProof(s,1,c);return MATE-ply-1;}
         if(enemy[i]){forced=c;forcedCount++;}
       }
       if(!legalCount)return 0;
@@ -190,7 +218,8 @@ function createStrongJavaScriptEngine() {
       if(forced>=0&&p.h[forced]<p.g.rows-1&&enemy[forced*10+p.h[forced]+1]){if(!ply)iterationBest=forced;markProof(s,-1);return -MATE+ply+2;}
       if(depth<=0&&forced>=0)depth=1;
       if(ply>=MAXPLY-2)return evaluation(p,s);
-      const k=hash(p,s),at=k.lo&MASK,hit=depths[at]>0&&keyLo[at]===k.lo&&keyHi[at]===k.hi;
+      k??=hash(p,s);
+      const at=k.lo&MASK,hit=depths[at]>0&&keyLo[at]===k.lo&&keyHi[at]===k.hi;
       let ttBest=hit?(k.mirrored?size-1-bests[at]:bests[at]):-1;
       if(hit&&depths[at]>=depth&&depth>0&&ply) {
         const value=decode(values[at],ply),flag=flags[at];
@@ -302,7 +331,15 @@ function createStrongJavaScriptEngine() {
     }
     refreshKnownMoves();
     let result={best:candidateColumns[0]??-1,score:0,depth:0,reason:enemyCount===1?2:0,proven:false,pv:[],turn,size,engine:'js',revision:'2',proofNodes:0,moveScores:snapshotMoves()};
-    if(!options.quiet)options.progress?.({...result,nodes:0,elapsed:performance.now()-start});
+    function reportProgress(now,force=false,note){
+      if(options.quiet||!options.progress||!force&&now<nextProgressAt)return;
+      nextProgressAt=now+125;
+      const save=options.resumable&&result.depth>0&&!result.proven&&!result.forcedMove&&now>=nextCheckpointAt;
+      if(save)nextCheckpointAt=now+5000;
+      options.progress({...result,nodes:nodes+proofNodes,proofNodes,elapsed:now-start,searchingDepth,note,
+        ...(save?{checkpoint:checkpoint(result.depth)}:{})});
+    }
+    if(!resumable&&!options.quiet)options.progress?.({...result,nodes:0,elapsed:performance.now()-start});
     if(won(p,0)||won(p,1))return {...result,best:-1,reason:-2,nodes:0,elapsed:performance.now()-start};
     const rootProof=options.resumable&&knownAt(p,side);
     if(rootProof){proofHits++;const best=rootProof.best>=0?rootProof.best:result.best;
@@ -351,7 +388,7 @@ function createStrongJavaScriptEngine() {
               if(distance&&!aborted){losing[task.col]=distance+1;forcedLosses.set(task.col,{distance:distance+1,reply:proofRootBest});}}
             if(!aborted)ti++;if(result.proven)break;
           }
-          if(!options.quiet)options.progress?.({...result,nodes:nodes+proofNodes,proofNodes,elapsed:performance.now()-start,note:'連続脅威・強制勝ち筋を検証中'});
+          reportProgress(performance.now(),false,'連続脅威・強制勝ち筋を検証中');
           if(ti<tasks.length&&!result.proven){await pause();active();}
         }
         if(!result.proven) {
@@ -364,8 +401,11 @@ function createStrongJavaScriptEngine() {
         let depth=resumeAllowed?saved.depth+1:1,lastScore=resumeAllowed?options.resume.score:result.score;
         if(resumeAllowed)result={...result,best:options.resume.best,score:lastScore,depth:saved.depth,pv:options.resume.pv||[options.resume.best]};
         while(!result.proven&&!result.forcedMove&&depth<=Math.min(maxDepth,remaining)&&performance.now()<searchEnd) {
-          active();sliceEnd=Math.min(searchEnd,performance.now()+24);aborted=false;
+          // A dedicated Worker can report from within the recursive search.
+          // Only the main-thread fallback needs to unwind to yield the UI.
+          active();sliceEnd=options.uninterrupted?searchEnd:Math.min(searchEnd,performance.now()+24);aborted=false;
           while(!aborted&&!result.proven&&depth<=Math.min(maxDepth,remaining)&&performance.now()<sliceEnd) {
+            searchingDepth=depth;
             let alpha=-INF,beta=INF;
             if(depth>=4&&Math.abs(lastScore)<99888){alpha=lastScore-90;beta=lastScore+90;}
             let score=visit(depth,alpha,beta,side,0);
@@ -373,17 +413,15 @@ function createStrongJavaScriptEngine() {
             if(aborted)break;
             result={...result,best:iterationBest,score,depth,proven:Math.abs(score)>99888||depth>=remaining};lastScore=score;
             if(result.proven&&score>99888)result.reason=5;result.pv=pv(result.best);depth++;
+            searchingDepth=result.proven||depth>maxDepth?0:depth;
+            reportProgress(performance.now(),true);
           }
-          if(!options.quiet){
-            const now=performance.now(),save=options.resumable&&result.depth>0&&!result.proven&&now-lastProgressSave>=15000;
-            options.progress?.({...result,nodes:nodes+proofNodes,proofNodes,elapsed:now-start,
-              ...(save?{checkpoint:checkpoint(result.depth)}:{})});
-            if(save)lastProgressSave=now;
-          }
-          if(!result.proven&&performance.now()<searchEnd){await pause();active();}
+          reportProgress(performance.now());
+          if(!options.uninterrupted&&!result.proven&&performance.now()<searchEnd){await pause();active();}
         }
       }
     }
+    searchingDepth=0;
     active();result.pv=result.forcedMove?[result.best]:pv(result.best);
     if(result.proven&&Math.abs(result.score)>99888&&!gravityShortMateClaim(input,turn,size,result.score,result.best)){
       if(!options._shortMateRetry)return createStrongJavaScriptEngine().search(input,turn,budget,maxDepth,
@@ -406,7 +444,7 @@ function createStrongJavaScriptEngine() {
           // Do not turn an unverified mate-range score into a certain result.
           if(Math.abs(value)<=99888){byColumn.set(c,{column:c,score:value,depth:d,proven:false});
             result.moveScores=snapshotMoves();
-            if(!options.quiet)options.progress?.({...result,nodes:nodes+proofNodes,proofNodes,elapsed:performance.now()-start});}
+            reportProgress(performance.now(),false,'候補手ごとの評価を更新中');}
         }
         if(!completed)break;
         if(d<Math.min(maxDepth,remaining,Math.max(2,result.depth))){await pause();active();}
@@ -416,7 +454,7 @@ function createStrongJavaScriptEngine() {
     if(options.resumable&&result.reason===1&&result.best>=0){make(p,result.best,side);markProof(side^1,-1);unmake(p,result.best,side);}
     if(result.proven&&!result.forcedMove&&Math.abs(result.score)>99888)markProof(side,Math.sign(result.score),result.best,true);
     return {...result,nodes:nodes+proofNodes,proofNodes,elapsed:performance.now()-start,
-      ...(options.resumable?{checkpoint:!result.proven&&!result.forcedMove?checkpoint(result.depth):null,resumedFrom,proofHits,provenPositions:newProofs}:{})};
+      ...(options.resumable?{checkpoint:!result.proven&&!result.forcedMove?checkpoint(result.depth):null,resumedFrom,proofHits,provenPositions:[...newProofs.values()]}:{})};
   }
   return {search,info:()=>({tableEntries:SLOTS,proofEntries:PSLOTS,totalSearches})};
 }
