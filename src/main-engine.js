@@ -58,7 +58,7 @@ function createMainThreadEngine() {
   }
   async function jsSearch(input,turn,budget,maxDepth,options) {
     if(!jsEngine||options.fresh)jsEngine=createStrongJavaScriptEngine();
-    const result=await jsEngine.search(input,turn,budget,maxDepth,{...options,quickDecisions:true,ignoreProofs:!!options.fresh});
+    const result=await jsEngine.search(input,turn,budget,maxDepth,{...options,quickDecisions:!options.deep,ignoreProofs:!!options.fresh});
     return {...result,transport:'main'};
   }
   async function analyze(input,turn,budget,maxDepth=60,options={}) {

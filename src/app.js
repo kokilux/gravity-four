@@ -189,7 +189,7 @@ function dispatchActiveJob() {
   if(useMainEngine) {
     job.started=true;job.transport='main';job.recovering=false;
     const engine=ensureMainEngine();
-    const options={size:job.size,cancelled:()=>!validJob(job),progress:data=>reportJobProgress(job,data),resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,fresh:job.fresh};
+    const options={size:job.size,cancelled:()=>!validJob(job),progress:data=>reportJobProgress(job,data),deep:job.deep,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,fresh:job.fresh};
     const run=job.mode==='opening'
       ?engine.opening(job.budget,options)
       :engine.analyze(job.board,job.turn,job.budget,job.maxDepth,options);
@@ -209,7 +209,7 @@ function dispatchActiveJob() {
     searchWatchdog=setTimeout(()=>{
       if(validJob(job)&&job.transport==='worker')activateMainEngine(new Error('Worker search response timed out'));
     },job.budget+3000);
-    try{worker.postMessage({id:job.id,mode:job.mode,board:job.board,turn:job.turn,budget:job.budget,size:job.size,maxDepth:job.maxDepth,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,fresh:job.fresh});}
+    try{worker.postMessage({id:job.id,mode:job.mode,board:job.board,turn:job.turn,budget:job.budget,size:job.size,maxDepth:job.maxDepth,deep:job.deep,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,fresh:job.fresh});}
     catch(error){activateMainEngine(error);}
   }
 }
@@ -233,7 +233,7 @@ function runSearch(mode,board,turn,budget,searchOptions={}) {
   },80);
   return new Promise((resolve,reject)=>{
     const id=++jobCounter;
-    activeJob={id,resolve,reject,session,mode,turn,board:Array.from(board),size:searchOptions.size||game.size,maxDepth:searchOptions.maxDepth||100,budget,resumable:!!searchOptions.resumable,resume:searchOptions.resume,provenPositions:searchOptions.provenPositions,fresh:!!searchOptions.fresh,started:false,cancelled:false};
+    activeJob={id,resolve,reject,session,mode,turn,board:Array.from(board),size:searchOptions.size||game.size,maxDepth:searchOptions.maxDepth||100,budget,deep:!!searchOptions.deep,resumable:!!searchOptions.resumable,resume:searchOptions.resume,provenPositions:searchOptions.provenPositions,fresh:!!searchOptions.fresh,started:false,cancelled:false};
     ensureWorker();dispatchActiveJob();
   });
 }
@@ -712,7 +712,7 @@ document.addEventListener('keydown',event=>{
 positionEditor=createPositionEditor({
   getMatch:()=>clone({size:game.size,board:game.board,turn:game.turn}),
   search:async(board,turn,budget,maxDepth,size,resume,provenPositions,opts={})=>{
-    const result=await runSearch('position',board,turn,budget,{maxDepth,size,resumable:true,resume,provenPositions,fresh:!!opts.fresh});
+    const result=await runSearch('position',board,turn,budget,{maxDepth,size,resumable:true,deep:opts.deep,resume,provenPositions,fresh:!!opts.fresh});
     currentStats=null;render();return result;
   },
   stop:()=>{session++;cancelWork();render();},onPaint:paintModeSwitch

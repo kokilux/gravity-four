@@ -26,7 +26,7 @@ function createStrongJavaScriptEngine() {
   }
   function position(input,size) {
     const g=geometry(size),b=Uint8Array.from(input),h=new Uint8Array(size),a=new Uint8Array(g.count),d=new Uint8Array(g.count),empty=g.xor.slice(),wa=new Uint8Array(100),wd=new Uint8Array(100);
-    const p={g,b,h,a,d,empty,wa,wd,threatRows:new Uint16Array(size),hashLo:0,hashHi:0,mirrorLo:0,mirrorHi:0,score:0,pieces:0,counts:[0,0]};
+    const p={g,b,h,openCols:size,a,d,empty,wa,wd,threatCols:0,threatRows:new Uint16Array(size),hashLo:0,hashHi:0,mirrorLo:0,mirrorHi:0,score:0,pieces:0,counts:[0,0]};
     // Build from an empty board using the same reversible updates as search.
     b.fill(0);for(let c=0;c<size;c++)for(let r=0;r<g.rows&&input[c*10+r];r++)make(p,c,input[c*10+r]-1);
     return p;
@@ -35,12 +35,13 @@ function createStrongJavaScriptEngine() {
   function changeThreat(p,refs,i,delta){
     refs[i]+=delta;
     const column=Math.floor(i/10),bit=1<<(i%10);
-    if(p.wa[i]||p.wd[i])p.threatRows[column]|=bit;
-    else p.threatRows[column]&=~bit;
+    if(p.wa[i]||p.wd[i]){p.threatRows[column]|=bit;p.threatCols|=1<<column;}
+    else if(!(p.threatRows[column]&=~bit))p.threatCols&=~(1<<column);
   }
   function change(p,c,s,undo) {
     const r=undo?--p.h[c]:p.h[c]++,i=c*10+r,code=i*2+s,mirror=((p.g.size-1-c)*10+r)*2+s;
     const delta=undo?-1:1;
+    if(r===p.g.rows-1)p.openCols-=delta;
     p.hashLo^=zLo[code];p.hashHi^=zHi[code];p.mirrorLo^=zLo[mirror];p.mirrorHi^=zHi[mirror];
     p.score+=delta*(s?-p.g.center[c]:p.g.center[c]);
     for(let k=0;k<p.g.linkCount[i];k++) {
@@ -64,7 +65,8 @@ function createStrongJavaScriptEngine() {
   }
   function evaluation(p,s) {
     let score=s?-p.score:p.score;
-    for(let c=0;c<p.g.size;c++){
+    for(let cols=p.threatCols;cols;cols&=cols-1){
+      const c=31-Math.clz32(cols&-cols);
       let rows=p.threatRows[c]&(-1<<p.h[c]);
       while(rows){
         const bit=rows&-rows,r=31-Math.clz32(bit);
@@ -167,13 +169,18 @@ function createStrongJavaScriptEngine() {
     }
     function ordered(s,ply,forced,ttBest) {
       const own=s?p.wd:p.wa,enemy=s?p.wa:p.wd,base=ply*10;let n=0,doomed=0;
+      // A unique block has already passed the support and legality checks.
+      if(forced>=0){moveCols[base]=forced;return 1;}
       const symmetric=ply>0&&forced<0&&p.hashLo===p.mirrorLo&&p.hashHi===p.mirrorHi&&
         p.b.every((cell,i)=>Math.floor(i/10)>=size||cell===p.b[(size-1-Math.floor(i/10))*10+i%10]);
       if(symmetric&&ttBest>=0)ttBest=Math.min(ttBest,size-1-ttBest);
-      for(const c of p.g.order) {
+      for(let j=0;j<size;j++){const c=p.g.order[j];
         if(symmetric&&c>Math.floor((size-1)/2))continue;
         const r=p.h[c],i=c*10+r;
         if(r>=p.g.rows||(forced>=0&&c!==forced)||(r<p.g.rows-1&&enemy[i+1])||(!ply&&!rootAllowed[c]))continue;
+        // A supported threat above the drop and new lines through the drop
+        // count only once per winning square, even at line intersections.
+        let target1=r+1<p.g.rows&&own[i+1]?i+1:-1;
         let value=p.g.center[c]*15+history[s*10+c];
         for(let k=0;k<p.g.linkCount[i];k++) {
           const id=p.g.links[i*16+k],a=p.a[id],b=p.d[id],before=line(a,b),after=line(a+(s===0),b+(s===1));
@@ -181,7 +188,10 @@ function createStrongJavaScriptEngine() {
           const mine=s?b:a,other=s?a:b;
           if(mine===2&&!other) {
             const target=p.empty[id]^i,tc=Math.floor(target/10),tr=target%10;
-            value+=tr===p.h[tc]+(tc===c?1:0)?1200:75;
+            if(tr===p.h[tc]+(tc===c?1:0)){
+              if(target1>=0&&target1!==target){moveCols[base]=c;return -1;}
+              target1=target;value+=1200;
+            }else value+=75;
           }
         }
         if(c===killers[ply*2])value+=1600;else if(c===killers[ply*2+1])value+=900;
@@ -207,17 +217,26 @@ function createStrongJavaScriptEngine() {
           return proof.outcome>0?99889:-99889;}
       }
       const own=s?p.wd:p.wa,enemy=s?p.wa:p.wd;
-      let forced=-1,forcedCount=0,legalCount=0;
-      for(const c of p.g.order)if(p.h[c]<p.g.rows) {
-        legalCount++;const i=c*10+p.h[c];
+      let forced=-1,forcedCount=0;
+      if(p.pieces===p.g.capacity)return 0;
+      // Only columns containing a winning square can force a response.
+      // Full columns have no empty winning squares.
+      let unsafe=0;
+      for(let cols=p.threatCols;cols;cols&=cols-1){
+        const c=31-Math.clz32(cols&-cols),i=c*10+p.h[c];
         if(own[i]){if(!ply)iterationBest=c;if(options.resumable&&ply<4){make(p,c,s);markProof(s^1,-1);unmake(p,c,s);}markProof(s,1,c);return MATE-ply-1;}
         if(enemy[i]){forced=c;forcedCount++;}
+        // Never provide support for an opponent win, including a shared
+        // winning cell. Cells above it cannot be reached by optimal play.
+        if(p.h[c]+1<p.g.rows&&enemy[i+1])unsafe++;
       }
-      if(!legalCount)return 0;
+
       if(forcedCount>1){if(!ply)iterationBest=forced;markProof(s,-1);return -MATE+ply+2;}
       if(forced>=0&&p.h[forced]<p.g.rows-1&&enemy[forced*10+p.h[forced]+1]){if(!ply)iterationBest=forced;markProof(s,-1);return -MATE+ply+2;}
       if(depth<=0&&forced>=0)depth=1;
       if(ply>=MAXPLY-2)return evaluation(p,s);
+      if(unsafe===p.openCols){if(!ply)iterationBest=forced>=0?forced:p.g.order.find(c=>p.h[c]<p.g.rows);markProof(s,-1);return -MATE+ply+2;}
+      if(depth<=0)return evaluation(p,s);
       k??=hash(p,s);
       const at=k.lo&MASK,hit=depths[at]>0&&keyLo[at]===k.lo&&keyHi[at]===k.hi;
       let ttBest=hit?(k.mirrored?size-1-bests[at]:bests[at]):-1;
@@ -226,11 +245,14 @@ function createStrongJavaScriptEngine() {
         if(flag===0)return value;if(flag===1)alpha=Math.max(alpha,value);else beta=Math.min(beta,value);
         if(alpha>=beta)return value;
       }
-      // Even at the horizon, no legal non-losing move is an exact loss.
-      let safe=false;for(const c of p.g.order)if(p.h[c]<p.g.rows&&(forced<0||c===forced)&&(p.h[c]>=p.g.rows-1||!enemy[c*10+p.h[c]+1])&&(!ply?rootAllowed[c]:true)){safe=true;break;}
-      if(!safe){if(!ply)iterationBest=forced>=0?forced:p.g.order.find(c=>p.h[c]<p.g.rows);markProof(s,-1);return -MATE+ply+2;}
-      if(depth<=0)return evaluation(p,s);
       const a0=alpha,b0=beta,base=ply*10,n=ordered(s,ply,forced,ttBest);let best=-INF,col=moveCols[base];
+      // Every legal reply leaves another immediate win. The support
+      // filter above excludes counterwins, so no reply subtree is needed.
+      if(n<0){
+        if(!ply)iterationBest=col;
+        markProof(s,1,col);store(p,s,depth,MATE-ply-3,0,col,ply);
+        return MATE-ply-3;
+      }
       for(let j=0;j<n;j++) {
         if(!ply&&performance.now()>=sliceEnd&&j){aborted=true;return 0;}
         const c=moveCols[base+j];make(p,c,s);let value;

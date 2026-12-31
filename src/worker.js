@@ -41,7 +41,7 @@ async function analyze(board, turn, budget, maxDepth = 100) {
   }
   if(!jsEngine||activeJob?.fresh)jsEngine=createStrongJavaScriptEngine();
   const job=activeJob;
-  return jsEngine.search(board,turn,budget,maxDepth,{size,quickDecisions:true,quiet:job.quiet,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,ignoreProofs:job.fresh,uninterrupted:job.resumable,
+  return jsEngine.search(board,turn,budget,maxDepth,{size,quickDecisions:!job.deep,quiet:job.quiet,deep:job.deep,resumable:job.resumable,resume:job.resume,provenPositions:job.provenPositions,ignoreProofs:job.fresh,uninterrupted:job.resumable,
     progress:data=>{if(activeJob===job)postMessage({type:'progress',id:job.id,...data});}});
 }
 
@@ -76,7 +76,7 @@ async function chooseOpening(budget) {
 
 onmessage=async ({data}) => {
   await ready;
-  activeJob={id:data.id,quiet:data.mode==='opening',size:data.size||9,resumable:!!data.resumable,resume:data.resume,provenPositions:data.provenPositions,fresh:!!data.fresh};
+  activeJob={id:data.id,quiet:data.mode==='opening',size:data.size||9,deep:!!data.deep,resumable:!!data.resumable,resume:data.resume,provenPositions:data.provenPositions,fresh:!!data.fresh};
   try {
     const result=data.mode==='opening'
       ? await chooseOpening(data.budget)

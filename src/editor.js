@@ -146,7 +146,7 @@ function createPositionEditor(config) {
     }
   }
   function cachedEntry(){
-    const key=positionKey(),candidates=entriesFor(key,state.size).filter(e=>!refuted(e));
+    const key=positionKey(),candidates=entriesFor(key,state.size).filter(e=>!refuted(e)&&(state.autoPlay||!e.result.forcedMove));
     const best=candidates.sort((a,b)=>Number(!!b.result.proven||!!b.result.forcedMove)-Number(!!a.result.proven||!!a.result.forcedMove)||b.result.depth-a.result.depth||b.budget-a.budget)[0];
     return best?{...best,result:{...best.result,moveScores:mergeScores(key,state.size,...candidates.map(e=>e.result.moveScores))}}:null;
   }
@@ -566,7 +566,7 @@ function createPositionEditor(config) {
       const checkpointEntry=clean?null:resumableEntry(board,size,turn,depth);
       const resume=checkpointEntry?.result||(!clean?previous?.result:null);
       state.message=checkpointEntry?'保存済みの'+resume.depth+'手先から深掘りしています。':resume?.moveScores?.length?'候補ごとの評価を引き継いで探索しています。':'';paint();
-      const result=await config.search(board,turn,budget,depth,size,resume,proofs,{fresh:clean});
+      const result=await config.search(board,turn,budget,depth,size,resume,proofs,{fresh:clean,deep:!state.autoPlay||force});
       if(token!==revision||!active)return null;
       if(refutedByProofs({key:positionKey(board,size,turn),result},verifiedProofCache.get(positionKey(board,size,turn))||[],board,size,turn)){
         state.running=false;clearInterval(clockTimer);clockTimer=null;state.progress=null;
